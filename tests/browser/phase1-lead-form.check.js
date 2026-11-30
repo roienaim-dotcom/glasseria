@@ -94,6 +94,9 @@ h.run(async (newPage) => {
     await openForm(page);
     await page.waitForTimeout(2500);
     await page.evaluate(() => { closeLeadModal(); openLeadModal(false); });
+    // The form moves the cursor to the name field 50ms after it opens. Typing by a script
+    // inside that moment lands in the wrong field (a person cannot type that fast), so wait.
+    await page.waitForTimeout(150);
     await page.fill('#lead-name', 'שוב');
     await page.fill('#lead-phone', '0501234567');
     await page.fill('#lead-note', 'הערה');

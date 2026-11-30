@@ -20,35 +20,40 @@
     <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 </head>
-<body>
+<body class="has-tabbar" data-view="categories">
     <!-- Skip Link for Accessibility -->
     <a href="#main-content" class="skip-link">דלג לתוכן הראשי</a>
     
     <!-- Header -->
     <header class="header">
         <div class="container">
-            <a href="index.html" class="logo">
-                <img src="images/logo.png" alt="Glasseria">
-                <span class="logo-text">GLASSERIA</span>
-            </a>
-            <nav class="nav" id="main-nav">
-                <a href="#" class="nav-link active" data-category="all">הכל</a>
-                <!-- Dynamic categories will be loaded here -->
-            </nav>
+            <!-- Hebrew order, right to left: menu, search, callback, phone ... logo at the left end.
+                 The order here is also the order the keyboard walks the bar. -->
+            <button class="mobile-menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="mobile-nav">
+                <span></span>
+                <span></span>
+                <span></span>
+            </button>
             <div class="header-actions">
+                <button type="button" class="header-icon-btn" id="header-search-btn" aria-label="חיפוש">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="20" y1="20" x2="15.8" y2="15.8"/></svg>
+                </button>
+                <button class="header-callback-btn" id="lead-open-btn">השארת פרטים</button>
                 <a href="tel:0524048371" class="header-phone" id="header-phone" aria-label="התקשרו אלינו">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
                     </svg>
                     <span class="header-phone-number" id="header-phone-number">052-404-8371</span>
                 </a>
-                <button class="header-callback-btn" id="lead-open-btn">השארת פרטים</button>
             </div>
-            <button class="mobile-menu-btn" aria-label="תפריט">
-                <span></span>
-                <span></span>
-                <span></span>
-            </button>
+            <nav class="nav" id="main-nav">
+                <a href="#" class="nav-link active" data-category="all">הכל</a>
+                <!-- Dynamic categories will be loaded here -->
+            </nav>
+            <a href="index.html" class="logo">
+                <img src="images/logo.png" alt="Glasseria">
+                <span class="logo-text">GLASSERIA</span>
+            </a>
         </div>
     </header>
 
@@ -57,6 +62,33 @@
         <a href="#" class="nav-link active" data-category="all">הכל</a>
         <!-- Dynamic categories will be loaded here -->
     </div>
+    <!-- Dims the page behind the open menu; a tap on it closes the menu -->
+    <div class="menu-backdrop" id="menu-backdrop"></div>
+
+    <!-- Bottom tab bar (phones). On wide screens only the "my list" button is shown -->
+    <nav class="tabbar" id="tabbar" aria-label="ניווט מהיר">
+        <button type="button" class="tab" id="tab-home">
+            <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg></span>
+            <span class="tab-label">בית</span>
+        </button>
+        <button type="button" class="tab" id="tab-categories">
+            <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.6"/></svg></span>
+            <span class="tab-label">קטגוריות</span>
+        </button>
+        <button type="button" class="tab" id="tab-search">
+            <span class="tab-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="20" y1="20" x2="15.8" y2="15.8"/></svg></span>
+            <span class="tab-label">חיפוש</span>
+        </button>
+        <button type="button" class="tab favorites-btn" id="favorites-btn" aria-label="הרשימה שלי">
+            <span class="tab-icon">
+                <svg class="heart-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                </svg>
+                <span class="favorites-count" id="favorites-count" aria-hidden="true">0</span>
+            </span>
+            <span class="tab-label">הרשימה שלי</span>
+        </button>
+    </nav>
 
     <!-- Announcement banner (managed from admin, hidden until set) -->
     <div class="site-banner" id="site-banner" style="display: none;"></div>
@@ -65,12 +97,14 @@
     <main id="main-content" role="main">
     <section class="hero">
         <div class="container">
-            <h1 id="hero-title">קטלוג מוצרים</h1>
-            <p id="hero-subtitle">בחרו את המוצרים האהובים עליכם ושלחו לנו ב-WhatsApp</p>
+            <!-- The shop name is the page heading for screen readers. It is shown in big letters
+                 only when the admin panel holds a headline that says more than the name (js/app.js). -->
+            <h1 id="hero-title">Glasseria</h1>
+            <p id="hero-subtitle">בוחרים מוצרים ושולחים לנו בוואטסאפ.</p>
             <form class="site-search" id="site-search" role="search" novalidate>
-                <svg class="site-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7"/>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                <svg class="site-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="6.5"/>
+                    <line x1="20" y1="20" x2="15.8" y2="15.8"/>
                 </svg>
                 <input type="search" id="site-search-input" class="site-search-input" placeholder="חיפוש לפי שם מוצר או מק&quot;ט" aria-label="חיפוש לפי שם מוצר או מק&quot;ט" autocomplete="off" enterkeyhint="search" maxlength="60">
                 <button type="button" class="site-search-clear" id="site-search-clear" aria-label="נקה חיפוש" hidden>
@@ -120,9 +154,10 @@
                     </svg>
                     חזרה לקטגוריות
                 </button>
-                <h2 id="current-category">כל המוצרים</h2>
-                <div class="products-count"><span id="products-count">0</span> מוצרים</div>
+                <h2 id="current-category">מוצרים נבחרים</h2>
+                <div class="products-count"><span class="count-home">מתוך </span><span id="products-count">0</span> מוצרים<span class="count-home"> בקטלוג</span></div>
             </div>
+            <div class="chips" id="subcategory-chips" role="group" aria-label="תת-קטגוריות" hidden></div>
             
             <!-- Loading State -->
             <div class="loading" id="loading">
@@ -145,14 +180,6 @@
             </div>
         </div>
     </section>
-
-    <!-- Favorites Button (Fixed) -->
-    <button class="favorites-btn" id="favorites-btn" aria-label="פתח רשימת מועדפים">
-        <svg class="heart-icon" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-        </svg>
-        <span class="favorites-count" id="favorites-count">0</span>
-    </button>
 
     <!-- Favorites Panel -->
     <div class="favorites-panel" id="favorites-panel">
@@ -212,14 +239,17 @@
         <div class="footer-contact">
             <div class="footer-brand">Glasseria — זכוכית וחדרי רחצה</div>
             <div class="footer-contact-links">
-                <a href="tel:0524048371" class="footer-contact-link" id="footer-phone">📞 <span id="footer-phone-text">052-404-8371</span></a>
-                <a href="https://wa.me/972524048371" class="footer-contact-link" id="footer-whatsapp" target="_blank" rel="noopener noreferrer">💬 שלחו לנו וואטסאפ</a>
-                <span class="footer-contact-link" id="footer-hours" style="display: none;">🕗 <span id="footer-hours-text"></span></span>
+                <a href="tel:0524048371" class="footer-contact-link" id="footer-phone"><span id="footer-phone-text">052-404-8371</span></a>
+                <a href="https://wa.me/972524048371" class="footer-contact-link" id="footer-whatsapp" target="_blank" rel="noopener noreferrer">שלחו לנו וואטסאפ</a>
+                <span class="footer-contact-link" id="footer-hours" style="display: none;"><span id="footer-hours-text"></span></span>
             </div>
         </div>
-        <p>&copy; 2024 Glasseria. כל הזכויות שמורות.</p>
-        <a href="accessibility.html" style="color: rgba(255,255,255,0.7); font-size: 13px; text-decoration: none; margin-top: 8px; display: inline-block;">♿ הצהרת נגישות</a>
-        <a href="terms.html" style="color: rgba(255,255,255,0.7); font-size: 13px; text-decoration: none; margin-top: 8px; display: inline-block; margin-right: 16px;">📄 תנאי שימוש</a>
+        <div class="footer-links">
+            <a href="accessibility.html" class="footer-link">הצהרת נגישות</a>
+            <a href="terms.html" class="footer-link">תנאי שימוש</a>
+            <a href="about.html" class="footer-link">אודות</a>
+        </div>
+        <p class="footer-copy">&copy; 2024 Glasseria. כל הזכויות שמורות.</p>
         <div class="built-by">
             <a href="https://webflowsuccess.netlify.app/" target="_blank" rel="noopener noreferrer">
                 נבנה ע״י WEBFLOW STUDIO
@@ -300,7 +330,7 @@
                     <div class="step-number">3</div>
                     <div class="step-content">
                         <strong>שלחו לנו ב-WhatsApp</strong>
-                        <p>לחצו על הכפתור השחור ושלחו את הבחירות</p>
+                        <p>פתחו את "הרשימה שלי" ושלחו את הבחירות</p>
                     </div>
                 </div>
             </div>

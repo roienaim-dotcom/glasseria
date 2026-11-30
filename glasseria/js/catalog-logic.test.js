@@ -224,5 +224,28 @@ eq('favourites tidy: unknown product is left as it is',
     L.tidyFavorites([{ id: 'zzz', selectedSize: null, selectedColor: null, quantity: 1 }], find),
     { list: [{ id: 'zzz', selectedSize: null, selectedColor: null, quantity: 1 }], changed: false });
 
+// ---------- the "type" line of a product (spec item 7) ----------
+eq('type line: shown when the type says something the SKU does not', L.showsType({ sku: 'MALIBU', type: 'ארון תלוי' }), true);
+eq('type line: hidden when the type repeats the SKU', L.showsType({ sku: 'MALIBU', type: 'MALIBU' }), false);
+eq('type line: capital letters and spaces do not count as a difference', L.showsType({ sku: 'GL 100-A', type: ' gl100-a ' }), false);
+eq('type line: hidden when there is no type', L.showsType({ sku: 'X1', type: '' }), false);
+eq('type line: hidden when the type is only spaces', L.showsType({ sku: 'X1', type: '   ' }), false);
+eq('type line: shown when there is a type and no SKU', L.showsType({ type: 'פינתי' }), true);
+eq('type line: a number type equal to a text SKU is a repeat', L.showsType({ sku: '4410', type: 4410 }), false);
+eq('type line: no product is not a crash', L.showsType(null), false);
+
+// ---------- the big headline of the home page ----------
+// The logo in the top bar already says the shop's name, so a headline that only repeats it
+// is not shown. Anything else the owner writes in the admin panel is shown.
+eq('home headline: the shop name alone is not shown again', L.showsHomeHeadline('Glasseria'), false);
+eq('home headline: capital letters, spaces and a full stop make no difference', L.showsHomeHeadline('  GLASSERIA. '), false);
+eq('home headline: the shop name in Hebrew is not shown again either', [L.showsHomeHeadline('גלאסריה'), L.showsHomeHeadline('גלאסרייה'), L.showsHomeHeadline('גלסריה')], [false, false, false]);
+eq('home headline: a real headline is shown', L.showsHomeHeadline('זכוכית. בדיוק במידה.'), true);
+eq('home headline: the shop name with more words is shown', L.showsHomeHeadline('Glasseria - קטלוג מוצרים'), true);
+eq('home headline: the shop name with marks around it is still only the shop name', [L.showsHomeHeadline('Glasseria®'), L.showsHomeHeadline('(Glasseria)'), L.showsHomeHeadline('“Glasseria”'), L.showsHomeHeadline('״גלאסריה״'), L.showsHomeHeadline('Glasseria\u200f')], [false, false, false, false, false]);
+eq('home headline: the shop name in two languages together is still only the shop name', [L.showsHomeHeadline('Glasseria גלאסריה'), L.showsHomeHeadline('גלסרייה | GLASSERIA')], [false, false]);
+eq('home headline: a value that is not text shows nothing', [L.showsHomeHeadline(0), L.showsHomeHeadline(false), L.showsHomeHeadline(5), L.showsHomeHeadline({})], [false, false, false, false]);
+eq('home headline: nothing written means nothing to show', [L.showsHomeHeadline(''), L.showsHomeHeadline('   '), L.showsHomeHeadline(null), L.showsHomeHeadline(undefined)], [false, false, false, false]);
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

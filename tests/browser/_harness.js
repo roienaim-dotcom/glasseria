@@ -111,6 +111,25 @@ async function captureInquiries(page, mode = 'resolve') {
     return () => page.evaluate(() => window.__inquiries);
 }
 
+// Admin panel on the local stand-in for Firebase (tests/browser/_admin-mock.js): the panel
+// opens "after login" on made-up data (tests/browser/_admin-data.js), with no network to the
+// real project at all - nothing is read from it and nothing can be written to it.
+//   signedOut: true  -> the page opens on the login screen
+//   data             -> other collections than the made-up catalogue
+async function useAdminMock(context, { signedOut = false, data = null } = {}) {
+    const fs = require('fs');
+    const path = require('path');
+    const mock = fs.readFileSync(path.join(__dirname, '_admin-mock.js'), 'utf8');
+    const payload = data || require('./_admin-data').build();
+    const head = 'window.__MOCK_DATA__ = ' + JSON.stringify(payload) + ';\nwindow.__MOCK_SIGNED_OUT__ = ' + (signedOut ? 'true' : 'false') + ';\n';
+    await context.route('**/firebasejs/**', (route) => {
+        const first = route.request().url().includes('firebase-app-compat');
+        route.fulfill({ status: 200, contentType: 'application/javascript; charset=utf-8', body: first ? head + mock : '/* replaced by the local stand-in */' });
+    });
+    // anything that still tries to reach the real project is refused
+    await context.route(/firestore\.googleapis\.com|firebasestorage\.googleapis\.com|identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com/, (route) => route.abort());
+}
+
 const ALLOWED_INQUIRY_KEYS = ['items', 'itemCount', 'totalValue', 'status', 'createdAt', 'sessionId', 'deviceId', 'page', 'customerName', 'customerCity', 'customerNote', 'customerPhone', 'source'];
 
 const text = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -120,4 +139,4 @@ async function run(fn) {
     finish();
 }
 
-module.exports = { useSdkVersion, SITE, check, finish, pageErrors, forEachViewport, openSite, captureWhatsApp, captureInquiries, ALLOWED_INQUIRY_KEYS, text, run };
+module.exports = { useAdminMock, useSdkVersion, SITE, check, finish, pageErrors, forEachViewport, openSite, captureWhatsApp, captureInquiries, ALLOWED_INQUIRY_KEYS, text, run };

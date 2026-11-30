@@ -160,6 +160,9 @@
                 const panel = document.getElementById('accessibility-panel');
                 if (panel && panel.classList.contains('active')) {
                     closePanel();
+                    // one Escape closes one layer: the page's own Escape handler (menu,
+                    // windows) must not also act on this key press
+                    e.stopImmediatePropagation();
                 }
             }
         });
@@ -237,6 +240,8 @@
     
     function applyHighContrast() {
         document.body.classList.toggle('accessibility-high-contrast', settings.highContrast);
+        // <html> carries the contrast filter itself (see css/accessibility-widget.css)
+        document.documentElement.classList.toggle('accessibility-high-contrast', settings.highContrast);
     }
     
     function applyReadableFont() {

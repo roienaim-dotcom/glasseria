@@ -11,304 +11,49 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        /* About Page Specific Styles */
-        .about-hero {
-            background: var(--primary);
-            color: var(--white);
-            padding: 60px 20px;
-            text-align: center;
+        /* This page only. The top bar, menu, footer and colours come from css/style.css. */
+        .about-hero { padding: 16px 0 4px; }
+        .about-hero .container { max-width: 860px; padding: 0 16px; } /* same column as the cards below */
+        .about-hero h1 { font-size: clamp(2rem, 8vw, 3.25rem); line-height: 1.08; font-weight: 700; margin-bottom: 8px; }
+        .about-hero p { font-size: 1.0625rem; color: var(--muted); }
+
+        .about-content { max-width: 860px; margin: 0 auto; padding: 18px 16px 8px; }
+        .about-section { background: var(--soft); border-radius: 22px; padding: 26px 22px; margin-bottom: 16px; }
+        .about-section h2 { font-size: 1.375rem; line-height: 1.2; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; color: var(--ink); }
+        .about-section h2 .section-icon { width: 28px; height: 28px; flex-shrink: 0; stroke: var(--ink); }
+        .about-section p { color: #3a3a3c; line-height: 1.75; font-size: 1rem; margin-bottom: 12px; }
+        .about-section p:last-child { margin-bottom: 0; }
+
+        .features-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+        .feature-item { text-align: center; padding: 24px 14px; background: #fff; border-radius: 18px; }
+        .feature-item .feature-icon { width: 44px; height: 44px; margin: 0 auto 12px; stroke: var(--ink); }
+        .feature-item h3 { font-size: 1rem; margin-bottom: 4px; }
+        .feature-item p { font-size: 0.8125rem; color: var(--muted); margin: 0; }
+
+        .contact-section { background: var(--ink); padding: 34px 22px; text-align: center; }
+        .contact-section h2 { justify-content: center; color: #fff; }
+        .contact-section h2 .section-icon { stroke: #fff; }
+        .contact-section > p { color: rgba(255, 255, 255, 0.85); }
+        .contact-methods { display: flex; flex-direction: column; gap: 12px; max-width: 350px; margin: 24px auto 0; }
+        .contact-btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px; border-radius: 26px; text-decoration: none; font-weight: 600; font-size: 1rem; }
+        .contact-btn svg { width: 22px; height: 22px; flex-shrink: 0; }
+        .contact-btn.phone svg { stroke: var(--ink); }
+        .contact-btn.whatsapp svg { fill: #fff; }
+        .working-hours { margin-top: 26px; padding-top: 22px; border-top: 1px solid rgba(255, 255, 255, 0.2); }
+        .working-hours h3 { font-size: 1rem; margin-bottom: 10px; color: #fff; display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .working-hours h3 svg { width: 20px; height: 20px; stroke: #fff; }
+        .working-hours p { font-size: 0.875rem; margin: 4px 0; color: rgba(255, 255, 255, 0.85); }
+
+        /* round "back to the catalogue" button, bottom right (the accessibility button is bottom left) */
+        .back-to-catalog { position: fixed; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); right: max(14px, env(safe-area-inset-right, 0px)); width: 48px; height: 48px; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.45); z-index: 90; text-decoration: none; }
+        .back-to-catalog svg { width: 22px; height: 22px; stroke: #fff; fill: none; }
+
+        @media (max-width: 420px) { .features-grid { grid-template-columns: 1fr; } }
+        @media (min-width: 769px) {
+            .about-section { padding: 32px; }
+            .back-to-catalog { right: 24px; width: 52px; height: 52px; }
         }
-        
-        .about-hero h1 {
-            font-size: clamp(28px, 6vw, 42px);
-            margin-bottom: 10px;
-        }
-        
-        .about-hero p {
-            font-size: 18px;
-            opacity: 0.8;
-        }
-        
-        .about-content {
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 40px 20px;
-        }
-        
-        .about-section {
-            background: var(--white);
-            border-radius: 16px;
-            padding: 30px;
-            margin-bottom: 30px;
-            box-shadow: 0 2px 15px rgba(0,0,0,0.08);
-        }
-        
-        .about-section h2 {
-            font-size: 24px;
-            margin-bottom: 20px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            color: #1a1a1a;
-        }
-        
-        .about-section h2 .section-icon {
-            width: 32px;
-            height: 32px;
-            stroke: #1a1a1a;
-        }
-        
-        .about-section p {
-            color: #444;
-            line-height: 1.8;
-            font-size: 16px;
-            margin-bottom: 15px;
-        }
-        
-        .about-section p:last-child {
-            margin-bottom: 0;
-        }
-        
-        .features-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 20px;
-            margin-top: 25px;
-        }
-        
-        /* Features Section - light gray background for white cards */
-        .features-section {
-            background: var(--light) !important;
-        }
-        
-        /* Desktop: 4 items in a row */
-        @media (min-width: 900px) {
-            .features-grid {
-                grid-template-columns: repeat(4, 1fr);
-            }
-        }
-        
-        /* Mobile: single column */
-        @media (max-width: 500px) {
-            .features-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-        
-        .feature-item {
-            text-align: center;
-            padding: 30px 20px;
-            background: var(--white);
-            border-radius: 12px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.08);
-            transition: transform 0.3s, box-shadow 0.3s;
-        }
-        
-        .feature-item:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 8px 25px rgba(0,0,0,0.12);
-        }
-        
-        .feature-item .feature-icon {
-            width: 48px;
-            height: 48px;
-            margin: 0 auto 16px;
-            stroke: #1a1a1a;
-        }
-        
-        .feature-item h3 {
-            font-size: 16px;
-            margin-bottom: 6px;
-        }
-        
-        .feature-item p {
-            font-size: 13px;
-            color: var(--secondary);
-            margin: 0;
-        }
-        
-        /* Contact Section */
-        .contact-section {
-            background: linear-gradient(135deg, #1a1a1a 0%, #333 100%) !important;
-            border-radius: 16px;
-            padding: 40px 30px;
-            text-align: center;
-        }
-        
-        .contact-section h2 {
-            justify-content: center;
-            color: #ffffff !important;
-        }
-        
-        .contact-section h2 .section-icon {
-            stroke: #ffffff !important;
-        }
-        
-        .contact-section > p {
-            color: rgba(255,255,255,0.85) !important;
-            font-size: 16px;
-        }
-        
-        .contact-methods {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-            margin-top: 30px;
-            max-width: 350px;
-            margin-left: auto;
-            margin-right: auto;
-        }
-        
-        .contact-btn {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            padding: 16px 24px;
-            border-radius: 12px;
-            text-decoration: none;
-            font-weight: 600;
-            font-size: 16px;
-            transition: all 0.3s;
-        }
-        
-        .contact-btn svg {
-            width: 24px;
-            height: 24px;
-            flex-shrink: 0;
-        }
-        
-        .contact-btn.phone {
-            background: #ffffff !important;
-            color: #1a1a1a !important;
-            border: none;
-        }
-        
-        .contact-btn.phone svg {
-            stroke: #1a1a1a !important;
-        }
-        
-        .contact-btn.phone:hover {
-            background: #f0f0f0 !important;
-            transform: translateY(-2px);
-        }
-        
-        .contact-btn.whatsapp {
-            background: #25D366 !important;
-            color: #ffffff !important;
-        }
-        
-        .contact-btn.whatsapp:hover {
-            background: #1da851 !important;
-            transform: translateY(-2px);
-        }
-        
-        .contact-btn.whatsapp svg {
-            fill: #ffffff !important;
-        }
-        
-        .working-hours {
-            margin-top: 30px;
-            padding-top: 25px;
-            border-top: 1px solid rgba(255,255,255,0.2);
-        }
-        
-        .working-hours h3 {
-            font-size: 16px;
-            margin-bottom: 12px;
-            color: #ffffff !important;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-        }
-        
-        .working-hours h3 svg {
-            width: 20px;
-            height: 20px;
-            stroke: #ffffff !important;
-        }
-        
-        .working-hours p {
-            font-size: 14px;
-            margin: 5px 0;
-            color: rgba(255,255,255,0.85) !important;
-        }
-        
-        /* Back to Catalog Button */
-        .back-to-catalog {
-            position: fixed;
-            bottom: 24px;
-            right: 24px;
-            width: 56px;
-            height: 56px;
-            border-radius: 50%;
-            background: #1a1a1a;
-            color: #ffffff;
-            border: none;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-            z-index: 90;
-            transition: transform 0.3s;
-            text-decoration: none;
-        }
-        
-        .back-to-catalog:hover {
-            transform: scale(1.1);
-        }
-        
-        .back-to-catalog svg {
-            width: 24px;
-            height: 24px;
-            stroke: #ffffff;
-            fill: none;
-        }
-        
-        /* Mobile Adjustments */
-        @media (max-width: 768px) {
-            .about-hero {
-                padding: 40px 16px;
-            }
-            
-            .about-content {
-                padding: 20px 16px;
-            }
-            
-            .about-section {
-                padding: 24px 20px;
-            }
-            
-            .about-section h2 {
-                font-size: 20px;
-            }
-            
-            .contact-section {
-                padding: 30px 20px;
-            }
-            
-            .contact-btn {
-                padding: 14px 20px;
-                font-size: 15px;
-            }
-            
-            .back-to-catalog {
-                bottom: 20px;
-                right: 20px;
-                width: 50px;
-                height: 50px;
-            }
-        }
-        
-        /* Safe Areas for iPhone */
-        @supports (padding: max(0px)) {
-            .back-to-catalog {
-                bottom: max(20px, calc(env(safe-area-inset-bottom) + 10px));
-                right: max(20px, env(safe-area-inset-right));
-            }
-        }
+        @media (min-width: 900px) { .features-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     </style>
 </head>
 <body>
@@ -318,19 +63,20 @@
     <!-- Header -->
     <header class="header">
         <div class="container">
-            <a href="index.html" class="logo">
-                <img src="images/logo.png" alt="Glasseria">
-                <span class="logo-text">GLASSERIA</span>
-            </a>
-            <nav class="nav">
-                <a href="index.html" class="nav-link">קטלוג</a>
-                <a href="about.html" class="nav-link active">אודות</a>
-            </nav>
-            <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="תפריט">
+            <!-- Hebrew order: the menu at the right end, the logo at the left end -->
+            <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="תפריט" aria-expanded="false" aria-controls="mobile-nav">
                 <span></span>
                 <span></span>
                 <span></span>
             </button>
+            <nav class="nav">
+                <a href="index.html" class="nav-link">קטלוג</a>
+                <a href="about.html" class="nav-link active">אודות</a>
+            </nav>
+            <a href="index.html" class="logo">
+                <img src="images/logo.png" alt="Glasseria">
+                <span class="logo-text">GLASSERIA</span>
+            </a>
         </div>
     </header>
 
@@ -339,6 +85,8 @@
         <a href="index.html" class="nav-link">קטלוג</a>
         <a href="about.html" class="nav-link active">אודות</a>
     </div>
+    <!-- Dims the page behind the open menu; a tap on it closes the menu -->
+    <div class="menu-backdrop" id="menu-backdrop"></div>
 
     <!-- Hero -->
     <section class="about-hero">
@@ -457,7 +205,7 @@
                 
                 <a href="https://wa.me/972524048371?text=%D7%A1%D7%A4%D7%A8%D7%95%20%D7%9C%D7%A0%D7%95%20%D7%90%D7%99%D7%9A%20%D7%A0%D7%95%D7%9B%D7%9C%20%D7%9C%D7%A2%D7%96%D7%95%D7%A8%3F" 
                    target="_blank" 
-                   class="contact-btn whatsapp" style="background: #25D366 !important; color: #ffffff !important;">
+                   class="contact-btn whatsapp" style="background: #0b7a53 !important; color: #ffffff !important;">
                     <svg viewBox="0 0 24 24" fill="#ffffff">
                         <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
                     </svg>
@@ -499,9 +247,32 @@
         const mobileMenuBtn = document.getElementById('mobile-menu-btn');
         const mobileNav = document.getElementById('mobile-nav');
         
-        mobileMenuBtn.addEventListener('click', () => {
-            mobileMenuBtn.classList.toggle('active');
-            mobileNav.classList.toggle('active');
+        // Same behaviour as the menu of the catalogue page (js/app.js)
+        function setMenu(open) {
+            mobileMenuBtn.classList.toggle('active', open);
+            mobileNav.classList.toggle('active', open);
+            mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) mobileNav.querySelector('.nav-link').focus({ preventScroll: true }); // the cursor moves into the menu
+        }
+        mobileMenuBtn.addEventListener('click', () => setMenu(!mobileNav.classList.contains('active')));
+        document.getElementById('menu-backdrop').addEventListener('click', () => setMenu(false));
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || !mobileNav.classList.contains('active')) return;
+            const cursorInside = mobileNav.contains(document.activeElement);
+            setMenu(false);
+            if (cursorInside) mobileMenuBtn.focus();
+        });
+        // Shift+Tab from the first row goes back to the button that opened the menu
+        mobileNav.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab' && e.shiftKey && document.activeElement === mobileNav.querySelector('.nav-link')) {
+                e.preventDefault();
+                mobileMenuBtn.focus();
+            }
+        });
+        // Tab out of the open menu closes it
+        mobileNav.addEventListener('focusout', (e) => {
+            const next = e.relatedTarget;
+            if (mobileNav.classList.contains('active') && next && !mobileNav.contains(next) && next !== mobileMenuBtn) setMenu(false);
         });
     </script>
     <script src="js/accessibility-widget.js"></script>

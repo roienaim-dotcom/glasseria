@@ -40,61 +40,6 @@ function safeGetStorage(key, session = false) {
     try { return (session ? sessionStorage : localStorage).getItem(key); } catch(e) { return null; }
 }
 
-// הוספת סגנונות לאנימציית המועדפים
-const favoritesAnimationStyles = document.createElement('style');
-favoritesAnimationStyles.textContent = `
-    .favorites-success-overlay {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        background: rgba(0, 0, 0, 0.5);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 10000;
-        opacity: 0;
-        transition: opacity 0.3s ease;
-    }
-    .favorites-success-overlay.active {
-        opacity: 1;
-    }
-    .favorites-success-content {
-        background: white;
-        padding: 40px 50px;
-        border-radius: 20px;
-        text-align: center;
-        transform: scale(0.5);
-        transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    }
-    .favorites-success-overlay.active .favorites-success-content {
-        transform: scale(1);
-    }
-    .favorites-success-icon {
-        width: 80px;
-        height: 80px;
-        margin: 0 auto 20px;
-        animation: heartPulse 0.6s ease-in-out;
-    }
-    .favorites-success-icon svg {
-        width: 100%;
-        height: 100%;
-        color: #e74c3c;
-    }
-    .favorites-success-text {
-        font-size: 22px;
-        font-weight: 600;
-        color: #333;
-    }
-    @keyframes heartPulse {
-        0% { transform: scale(0); }
-        50% { transform: scale(1.3); }
-        100% { transform: scale(1); }
-    }
-`;
-document.head.appendChild(favoritesAnimationStyles);
-
 // WhatsApp Number
 const WHATSAPP_NUMBER = '972524048371';
 
@@ -195,6 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
     createLightbox();
     createSelectionModal();
     setupHistoryNavigation();
+    syncChrome(); // the page opens on the home screen: mark its tab
 
     // Splash is hidden when the products actually load (showLoading(false) -> hideSplash),
     // with a short minimum display so it doesn't flash on fast cached loads. On slow
@@ -213,12 +159,8 @@ function loadSiteSettings() {
         if (typeof settingsCollection === 'undefined') return;
         settingsCollection.doc(SETTINGS_DOC_ID).onSnapshot((snap) => {
             const s = snap.exists ? snap.data() : {};
-            const titleEl = document.getElementById('hero-title');
-            const subEl = document.getElementById('hero-subtitle');
             const bannerEl = document.getElementById('site-banner');
-            // Only override defaults when the admin actually set a value (textContent = no HTML injection)
-            if (titleEl && s.heroTitle) titleEl.textContent = s.heroTitle;
-            if (subEl && s.heroSubtitle) subEl.textContent = s.heroSubtitle;
+            applyHeroSettings(s);
             if (bannerEl) {
                 if (s.bannerVisible && s.bannerText) {
                     bannerEl.textContent = s.bannerText;
@@ -230,6 +172,26 @@ function loadSiteSettings() {
             applyContactSettings(s);
         }, () => { /* settings are optional - ignore read errors */ });
     } catch (e) { /* never block the site on settings */ }
+}
+
+// ===== Opening text of the home page (from the admin settings) =====
+// The sentence is always shown. The big headline above it is shown only when the owner wrote
+// one that says more than the shop's name - the logo in the top bar already says that. A
+// hidden headline stays in the page as its heading for screen readers.
+// Values are written only when the admin set them (textContent = no HTML injection).
+let heroDefaults = null; // the texts written in index.html, kept for when the owner clears a field
+function applyHeroSettings(s) {
+    const heroEl = document.querySelector('.hero');
+    const titleEl = document.getElementById('hero-title');
+    const subEl = document.getElementById('hero-subtitle');
+    if (!heroDefaults) heroDefaults = { title: titleEl ? titleEl.textContent : '', subtitle: subEl ? subEl.textContent : '' };
+    const title = typeof s.heroTitle === 'string' ? s.heroTitle.trim() : '';
+    const subtitle = typeof s.heroSubtitle === 'string' ? s.heroSubtitle.trim() : '';
+    // A cleared field goes back to the text of index.html at once (also for a page that is
+    // already open), so a deleted headline is not left behind for screen readers
+    if (titleEl) titleEl.textContent = title || heroDefaults.title;
+    if (subEl) subEl.textContent = subtitle || heroDefaults.subtitle;
+    if (heroEl) heroEl.classList.toggle('has-title', CatalogLogic.showsHomeHeadline(title));
 }
 
 // ===== Contact details (header pill / footer / mobile nav) =====
@@ -289,6 +251,7 @@ function setupHistoryNavigation() {
         // Leaving the search results because the visitor deleted the text is our own step
         // back: the visitor is still typing, so the field is left alone. Any other Back /
         // Forward takes the cursor out of the field, so the field can follow the screen.
+        closeMobileMenu(); // the menu never stays open over a screen that changed behind it
         const stillTyping = leavingSearchByTyping;
         leavingSearchByTyping = false;
         clearTimeout(searchDebounce); // a search that was waiting must not run after this navigation
@@ -339,8 +302,105 @@ function showCategoriesView() {
     hideProductsBackButton();
     setEmptyProductsText(EMPTY_CATEGORY_TEXT);
     renderHomepageProducts();
+    renderSubcategoryChips(null, null);
     setActiveNav('all');
     syncSearchField();
+    syncChrome();
+}
+
+// ===== Screen name for the stylesheet + marked tab in the bottom bar =====
+// body[data-view] is "categories" (home), "subcategories" or "products". The marked tab is
+// home on the home screen, search on search results, categories anywhere else.
+function syncChrome() {
+    document.body.dataset.view = currentView;
+    const marked = currentView === 'categories' ? 'tab-home' : (isSearchView() ? 'tab-search' : 'tab-categories');
+    document.querySelectorAll('.tabbar .tab').forEach(tab => {
+        if (tab.id === marked) tab.setAttribute('aria-current', 'page');
+        else tab.removeAttribute('aria-current');
+    });
+}
+
+// Home screen from anywhere. Adds a history step only when the screen really changes.
+function goHome() {
+    if (currentView !== 'categories') {
+        showCategoriesView();
+        pushHistoryState('categories');
+    }
+}
+
+// Moves the page at once to where "apply" puts it. A smooth scroll that is still running
+// keeps moving the page for a frame after an instant jump (measured: the page ended 10-100px
+// away from where it was sent), so the jump is repeated on the next two frames.
+function jumpScroll(apply) {
+    apply();
+    let frames = 2;
+    const again = () => {
+        apply();
+        if (--frames > 0) requestAnimationFrame(again);
+    };
+    requestAnimationFrame(again);
+}
+
+function jumpToTop() {
+    jumpScroll(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+}
+
+// Cursor into the search field, with the field on screen (top bar button and search tab).
+// Called straight from the tap, so a phone opens its keyboard.
+function focusSearchField() {
+    const input = document.getElementById('site-search-input');
+    if (!input) return;
+    closeMobileMenu();
+    jumpToTop();
+    input.focus({ preventScroll: true });
+}
+
+// ===== Subcategory chips above a product list =====
+// Shown inside a category that has subcategories: "all" + one chip per subcategory. A chip
+// swaps the list in place and replaces the current history step, so the phone's Back button
+// still returns to the subcategory screen and not through every chip that was tapped.
+function renderSubcategoryChips(categoryId, subcategoryId) {
+    const wrap = document.getElementById('subcategory-chips');
+    if (!wrap) return;
+    const subs = categoryId ? subcategories.filter(s => s.categoryId === categoryId) : [];
+    if (subs.length === 0) {
+        wrap.hidden = true;
+        wrap.innerHTML = '';
+        delete wrap.dataset.signature;
+        return;
+    }
+    // Same category, same marked chip, same names: leave the row alone. A background update
+    // of the catalogue must not rebuild it under the visitor's finger or move its scroll.
+    const signature = JSON.stringify([categoryId, subcategoryId || null, subs.map(sub => [sub.id, sub.name])]);
+    if (!wrap.hidden && wrap.dataset.signature === signature) return;
+    wrap.dataset.signature = signature;
+    const keepScroll = wrap.scrollLeft;
+    wrap.innerHTML = '';
+    let marked = null;
+    [{ id: null, name: 'הכל' }].concat(subs).forEach(sub => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.textContent = sub.name; // text, never HTML
+        const on = (sub.id || null) === (subcategoryId || null);
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (on) marked = chip;
+        chip.addEventListener('click', () => {
+            if ((sub.id || null) === (currentSubcategoryId || null)) return;
+            showProductsWithoutHistory(categoryId, sub.id);
+            history.replaceState({ view: 'products', categoryId, subcategoryId: sub.id }, '', window.location.pathname);
+        });
+        wrap.appendChild(chip);
+    });
+    wrap.hidden = false;
+    wrap.scrollLeft = keepScroll;
+    // The marked chip must be visible inside the row (the row scrolls sideways, the page does not move)
+    if (marked) {
+        const row = wrap.getBoundingClientRect();
+        const box = marked.getBoundingClientRect();
+        if (box.left < row.left) wrap.scrollLeft -= (row.left - box.left + 16);
+        else if (box.right > row.right) wrap.scrollLeft += (box.right - row.right + 16);
+    }
 }
 
 // ===== Search by product name or SKU =====
@@ -416,14 +476,25 @@ function setupSearch() {
     });
 }
 
+// True while the home page lists a sample of the catalogue. The count next to the heading
+// then reads "מתוך N מוצרים בקטלוג" (N = the whole catalogue) instead of the size of the list.
+let showingHomeSample = false;
+function setHomeSample(on) {
+    showingHomeSample = on;
+    if (productsCountEl && productsCountEl.parentElement) productsCountEl.parentElement.classList.toggle('is-sample', on);
+}
+
 // Homepage shows a curated sample (1-2 per category) instead of the full catalog,
 // so the page has a reachable bottom (footer). The full catalog stays one click away.
 function renderHomepageProducts() {
     const sample = getHomepageSampleProducts();
     if (sample.length > 0) {
+        setHomeSample(true);
+        currentCategoryTitle.textContent = 'מוצרים נבחרים';
         renderProducts(sample);
     } else {
         // No categorized products (or data not loaded yet) - fall back to everything
+        setHomeSample(false);
         renderProducts();
         currentCategoryTitle.textContent = 'כל המוצרים';
     }
@@ -649,7 +720,7 @@ function openSelectionModal(product, sourceButton, preselected = { size: null, c
     if (document.body.style.position !== 'fixed') {
         document.body.dataset.scrollY = window.scrollY;
         document.body.style.position = 'fixed';
-        document.body.style.top = `-${window.scrollY}px`;
+        document.body.style.top = `-${document.body.dataset.scrollY}px`; // the saved value: after "fixed" the page's own scroll reads 0
         document.body.style.width = '100%';
         document.body.style.overflow = 'hidden';
     }
@@ -1147,8 +1218,7 @@ function applyProductsData(loadMethod) {
     if (categoriesLoaded) {
         const hasSales = products.some(p => !p.hidden && hasActiveSale(p));
         if (hasSales !== !!mainNav.querySelector('.nav-sale')) {
-            renderNavigation();
-            setActiveNav(currentView === 'categories' ? 'all' : currentCategoryId);
+            redrawNavigation();
         }
     }
     if (currentView === 'products' && currentCategoryId) {
@@ -1185,7 +1255,7 @@ async function loadDataWithGet(attempt = 1) {
         catSnap.forEach(doc => categories.push({ id: doc.id, ...doc.data() }));
         categoriesLoaded = true;
         renderCategories();
-        renderNavigation();
+        redrawNavigation();
 
         subcategories = [];
         subSnap.forEach(doc => subcategories.push({ id: doc.id, ...doc.data() }));
@@ -1223,7 +1293,7 @@ async function loadDataWithGet(attempt = 1) {
                     catSnap.forEach(doc => categories.push({ id: doc.id, ...doc.data() }));
                     categoriesLoaded = true;
                     renderCategories();
-                    renderNavigation();
+                    redrawNavigation();
                 }
                 if (subSnap && subSnap.size > 0) {
                     subcategories = [];
@@ -1332,7 +1402,7 @@ async function loadAllData() {
             });
             categoriesLoaded = true;
             renderCategories();
-            renderNavigation();
+            redrawNavigation();
             // The homepage sample is keyed off categories - recompute it if the user is on
             // the homepage and products resolved first (listener order isn't guaranteed)
             if (currentView === 'categories' && productsLoaded) {
@@ -1485,6 +1555,22 @@ function hideSplash() {
 }
 
 // ===== Render Navigation =====
+// Draws the menu again and keeps the row of the current screen marked (a background update
+// of the categories used to throw the mark back to "הכל")
+function redrawNavigation() {
+    // The keyboard cursor may be on a row of the open menu: after the rows are drawn again it
+    // returns to the same row (or to the first one), instead of being dropped on the page
+    const cursorRow = mobileNav.contains(document.activeElement) ? document.activeElement : null;
+    const cursorKey = cursorRow ? (cursorRow.dataset.category || cursorRow.className) : null;
+    renderNavigation();
+    setActiveNav(currentView === 'categories' ? 'all' : currentCategoryId);
+    if (cursorRow && mobileNav.classList.contains('active')) {
+        const rows = Array.from(mobileNav.querySelectorAll('.nav-link'));
+        const again = rows.find(row => (row.dataset.category || row.className) === cursorKey) || rows[0];
+        if (again) again.focus({ preventScroll: true });
+    }
+}
+
 function renderNavigation() {
     const navLinks = categories.map(cat =>
         `<a href="#" class="nav-link" data-category="${cat.id}">${cat.name}</a>`
@@ -1493,14 +1579,14 @@ function renderNavigation() {
     // "מבצעים" appears only when there are products with an active sale
     const hasSales = products.some(p => !p.hidden && hasActiveSale(p));
     const saleLink = hasSales
-        ? `<a href="#" class="nav-link nav-sale" data-category="__sale__">🔥 מבצעים</a>`
+        ? `<a href="#" class="nav-link nav-sale" data-category="__sale__">מבצעים</a>`
         : '';
 
     // Contact rows appear only in the mobile menu (hidden in the desktop nav via CSS).
     // contactPhone is already sanitized to phone-safe characters in applyContactSettings
     const contactLinks = `
-        <a href="${telHref(contactPhone)}" class="nav-link nav-phone">📞 התקשרו: <span class="nav-phone-number">${contactPhone}</span></a>
-        <a href="#" class="nav-link nav-callback">📩 השארת פרטים</a>
+        <a href="${telHref(contactPhone)}" class="nav-link nav-phone">התקשרו: <span class="nav-phone-number">${contactPhone}</span></a>
+        <a href="#" class="nav-link nav-callback">השארת פרטים</a>
     `;
 
     const linksHtml = `
@@ -1546,6 +1632,7 @@ function renderCategories() {
                 <div class="category-info">
                     <h3>${cat.name}</h3>
                     <span class="category-count">${productCount} מוצרים</span>
+                    <span class="category-cta" aria-hidden="true">לצפייה ←</span>
                 </div>
             </div>
         `;
@@ -1582,6 +1669,7 @@ function handleCategoryClick(categoryId) {
 function showSubcategories(categoryId, subs) {
     showSubcategoriesWithoutHistory(categoryId, subs);
     pushHistoryState('subcategories', categoryId, null);
+    jumpToTop(); // a screen the visitor opened starts at its top
 }
 
 function showSubcategoriesWithoutHistory(categoryId, subs) {
@@ -1639,14 +1727,15 @@ function showSubcategoriesWithoutHistory(categoryId, subs) {
     });
     
     setActiveNav(categoryId);
-    subcategoriesSection.scrollIntoView({ behavior: 'smooth' });
     syncSearchField();
+    syncChrome();
 }
 
 // ===== Show Products =====
 function showProducts(categoryId, subcategoryId) {
     showProductsWithoutHistory(categoryId, subcategoryId);
     pushHistoryState('products', categoryId, subcategoryId);
+    jumpToTop(); // a list the visitor opened starts at its top, heading and back link on screen
 }
 
 function showProductsWithoutHistory(categoryId, subcategoryId) {
@@ -1706,9 +1795,13 @@ function showProductsWithoutHistory(categoryId, subcategoryId) {
     if (viewAllWrap) viewAllWrap.style.display = 'none';
     currentCategoryTitle.textContent = title;
     setEmptyProductsText(emptyText);
+    setHomeSample(false);
     renderProducts(filtered);
+    const realCategory = categoryId && categoryId !== SEARCH_VIEW && categoryId !== '__sale__';
+    renderSubcategoryChips(realCategory ? categoryId : null, subcategoryId);
     setActiveNav(categoryId);
     syncSearchField();
+    syncChrome();
 }
 
 // ===== Products Back Button =====
@@ -1744,7 +1837,7 @@ function renderProducts(filteredProducts = null) {
     if (currentFilteredProducts.length === 0) {
         noProducts.style.display = 'block';
         productsGrid.style.display = 'none';
-        productsCountEl.textContent = '0';
+        productsCountEl.textContent = showingHomeSample ? String(products.filter(p => !p.hidden).length) : '0';
         return;
     }
 
@@ -1787,8 +1880,11 @@ function renderNextBatch() {
         });
     }
 
-    // Update counter
-    if (renderedCount < currentFilteredProducts.length) {
+    // Update counter. A home-page sample shows the size of the whole catalogue
+    // ("מתוך 522 מוצרים בקטלוג" - the words around the number are in index.html)
+    if (showingHomeSample) {
+        productsCountEl.textContent = products.filter(p => !p.hidden).length;
+    } else if (renderedCount < currentFilteredProducts.length) {
         productsCountEl.textContent = renderedCount + ' מתוך ' + currentFilteredProducts.length;
     } else {
         productsCountEl.textContent = currentFilteredProducts.length;
@@ -1910,7 +2006,7 @@ function createProductCard(product, isFavorite, skipCarouselInit = false) {
         <div class="product-info">
             <h3 class="product-name">${product.name}</h3>
             <p class="product-sku">מק"ט: ${product.sku || '-'}</p>
-            ${product.type ? `<p class="product-type">${product.type}</p>` : ''}
+            ${CatalogLogic.showsType(product) ? `<p class="product-type">${product.type}</p>` : ''}
             <p class="product-price">${productPriceHtml(product)}</p>
         </div>
     `;
@@ -1978,9 +2074,11 @@ function getModalSelection() {
 function updateModalPrice(product) {
     const priceEl = document.getElementById('modal-dynamic-price');
     if (!priceEl) return;
+    const { size, color } = getModalSelection();
+    const summaryEl = document.getElementById('modal-selection-summary');
+    if (summaryEl) summaryEl.textContent = [size ? 'מידה ' + size : '', color || ''].filter(Boolean).join(' · ');
     if (product.hidePrice) return;
 
-    const { size, color } = getModalSelection();
     const info = CatalogLogic.getPriceInfo(product, size, color);
 
     if (isDiscounted(product, info)) {
@@ -2021,12 +2119,9 @@ function openProductModal(product) {
                 <div class="modal-product-category">${cat ? cat.name : ''} ${sub ? '/ ' + sub.name : ''}</div>
                 <h2 class="modal-product-name">${product.name}${isNewProduct(product) ? ' <span class="product-badge badge-new">חדש</span>' : ''}${hasActiveSale(product) ? ' <span class="product-badge badge-sale">מבצע</span>' : ''}</h2>
                 <p class="modal-product-sku">מק"ט: ${product.sku || '-'}</p>
-                ${product.type ? `<p class="modal-product-type">${product.type}</p>` : ''}
+                ${CatalogLogic.showsType(product) ? `<p class="modal-product-type">${product.type}</p>` : ''}
                 ${product.outOfStock ? '<p class="modal-out-of-stock">אזל מהמלאי — ניתן לפנות אלינו לבירור זמינות</p>' : ''}
                 ${description ? `<p class="modal-product-description">${description}</p>` : ''}
-                <div class="modal-product-price" id="modal-dynamic-price">
-                    ${product.hidePrice ? productPriceHtml(product) : ''}
-                </div>
 
                 ${product.sizes && product.sizes.length > 0 ? `
                     <div class="modal-product-sizes">
@@ -2042,15 +2137,23 @@ function openProductModal(product) {
                     </div>
                 ` : ''}
                 
-                ${product.outOfStock
-                    ? '<button class="modal-favorite-btn" disabled style="opacity:0.6;cursor:not-allowed;">אזל מהמלאי</button>'
-                    : `<button class="modal-favorite-btn ${modalFavoriteIsRemove(product.id) ? 'active' : ''}" data-id="${product.id}">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-                    </svg>
-                    <span class="modal-favorite-label">${modalFavoriteLabel(product.id)}</span>
-                </button>`}
             </div>
+        </div>
+        <div class="modal-buybar">
+            <div class="modal-buybar-price">
+                <div class="modal-product-price" id="modal-dynamic-price">
+                    ${product.hidePrice ? productPriceHtml(product) : ''}
+                </div>
+                <div class="modal-selection-summary" id="modal-selection-summary"></div>
+            </div>
+            ${product.outOfStock
+                ? '<button class="modal-favorite-btn" disabled style="opacity:0.6;cursor:not-allowed;">אזל מהמלאי</button>'
+                : `<button class="modal-favorite-btn ${modalFavoriteIsRemove(product.id) ? 'active' : ''}" data-id="${product.id}">
+                <svg viewBox="0 0 24 24">
+                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                </svg>
+                <span class="modal-favorite-label">${modalFavoriteLabel(product.id)}</span>
+            </button>`}
         </div>
     `;
     
@@ -2141,7 +2244,7 @@ function openProductModal(product) {
     // Lock body scroll - improved for mobile
     document.body.dataset.scrollY = window.scrollY;
     document.body.style.position = 'fixed';
-    document.body.style.top = `-${window.scrollY}px`;
+    document.body.style.top = `-${document.body.dataset.scrollY}px`; // the saved value: after "fixed" the page's own scroll reads 0
     document.body.style.width = '100%';
     document.body.style.overflow = 'hidden';
 }
@@ -2167,6 +2270,7 @@ function setupEventListeners() {
     backToCategories.addEventListener('click', () => {
         showCategoriesView();
         pushHistoryState('categories');
+        jumpToTop();
     });
     
     // כפתור חזרה בדף המוצרים
@@ -2182,6 +2286,7 @@ function setupEventListeners() {
                 // חזרה לקטגוריות הראשיות
                 showCategoriesView();
                 pushHistoryState('categories');
+                jumpToTop();
             }
         });
     }
@@ -2217,6 +2322,40 @@ function setupEventListeners() {
     if (viewAllBtn) viewAllBtn.addEventListener('click', () => showProducts(null, null));
 
     mobileMenuBtn.addEventListener('click', toggleMobileMenu);
+    const menuBackdrop = document.getElementById('menu-backdrop');
+    if (menuBackdrop) menuBackdrop.addEventListener('click', closeMobileMenu);
+    // Keyboard: when Tab takes the cursor out of the open menu, the menu closes instead of
+    // staying open over a page the cursor is already walking through
+    mobileNav.addEventListener('focusout', (e) => {
+        const next = e.relatedTarget;
+        if (mobileNav.classList.contains('active') && next && !mobileNav.contains(next) && next !== mobileMenuBtn) closeMobileMenu();
+    });
+    // Shift+Tab from the first row goes back to the button that opened the menu (the rows
+    // come after the whole top bar in the page, so the step back would land on the logo)
+    mobileNav.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab' && e.shiftKey && document.activeElement === mobileNav.querySelector('.nav-link')) {
+            e.preventDefault();
+            mobileMenuBtn.focus();
+        }
+    });
+
+    // Bottom tab bar (the fourth tab is the "my list" button, wired above)
+    const tabHome = document.getElementById('tab-home');
+    if (tabHome) tabHome.addEventListener('click', () => {
+        closeMobileMenu();
+        goHome();
+        jumpToTop();
+    });
+    const tabCategories = document.getElementById('tab-categories');
+    if (tabCategories) tabCategories.addEventListener('click', () => {
+        closeMobileMenu();
+        goHome();
+        jumpScroll(() => categoriesSection.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    });
+    const tabSearch = document.getElementById('tab-search');
+    if (tabSearch) tabSearch.addEventListener('click', focusSearchField);
+    const headerSearchBtn = document.getElementById('header-search-btn');
+    if (headerSearchBtn) headerSearchBtn.addEventListener('click', focusSearchField);
     
     modalClose.addEventListener('click', closeProductModal);
     productModal.addEventListener('click', (e) => {
@@ -2230,6 +2369,7 @@ function setupEventListeners() {
         if (e.key !== 'Escape') return;
         const lightboxEl = document.getElementById('image-lightbox');
         if (lightboxEl && lightboxEl.classList.contains('active')) return;
+        // (an open accessibility panel takes this key press for itself: js/accessibility-widget.js)
         const leadModal = document.getElementById('lead-modal');
         if (leadModal && leadModal.classList.contains('active')) {
             closeLeadModal();
@@ -2242,6 +2382,10 @@ function setupEventListeners() {
             closeProductModal();
         } else if (favoritesPanel.classList.contains('active')) {
             closeFavoritesPanel();
+        } else if (mobileNav.classList.contains('active')) {
+            const cursorInside = mobileNav.contains(document.activeElement);
+            closeMobileMenu();
+            if (cursorInside) mobileMenuBtn.focus(); // the cursor is not left on a row that is gone
         }
     });
 }
@@ -2256,6 +2400,7 @@ function handleNavClick(e) {
     if (categoryId === 'all') {
         showCategoriesView();
         pushHistoryState('categories');
+        jumpToTop();
     } else {
         handleCategoryClick(categoryId);
     }
@@ -2273,6 +2418,8 @@ function updateFavoritesCount() {
     // Hidden / deleted products are not counted and not listed
     const visibleCount = getVisibleFavorites().length;
     favoritesCountEl.textContent = visibleCount;
+    favoritesBtn.classList.toggle('has-items', visibleCount > 0);
+    favoritesBtn.setAttribute('aria-label', visibleCount > 0 ? `הרשימה שלי, ${visibleCount} מוצרים` : 'הרשימה שלי');
 
     if (visibleCount === 0) {
         favoritesEmpty.style.display = 'flex';
@@ -2287,17 +2434,23 @@ function openFavoritesPanel() {
     renderFavoritesList();
     favoritesPanel.classList.add('active');
     overlay.classList.add('active');
+    // The list sits at the end of the page and its button at the start: without this a
+    // keyboard user would have to Tab through the whole page behind the list to reach it
+    closePanel.focus({ preventScroll: true });
     // Lock body scroll - improved for mobile
     document.body.dataset.scrollY = window.scrollY;
     document.body.style.position = 'fixed';
-    document.body.style.top = `-${window.scrollY}px`;
+    document.body.style.top = `-${document.body.dataset.scrollY}px`; // the saved value: after "fixed" the page's own scroll reads 0
     document.body.style.width = '100%';
     document.body.style.overflow = 'hidden';
 }
 
 function closeFavoritesPanel() {
+    // the cursor was inside the list: it returns to the button that opens the list
+    const cursorInside = favoritesPanel.contains(document.activeElement);
     favoritesPanel.classList.remove('active');
     overlay.classList.remove('active');
+    if (cursorInside) favoritesBtn.focus({ preventScroll: true });
     // Restore body scroll
     const scrollY = document.body.dataset.scrollY || '0';
     document.body.style.position = '';
@@ -2572,12 +2725,15 @@ function openLeadModal(fromCart) {
 
     if (!leadOpenedAt) leadOpenedAt = Date.now();
     modal.classList.add('active');
+    // Always start at the top (on a low screen the form scrolls, and it kept its last position)
+    const leadBox = modal.querySelector('.lead-modal');
+    if (leadBox) leadBox.scrollTop = 0;
     // Lock body scroll - only if another layer (favorites panel/modal) doesn't already
     // own the lock; stomping it would lose the user's real scroll position
     if (document.body.style.position !== 'fixed') {
         document.body.dataset.scrollY = window.scrollY;
         document.body.style.position = 'fixed';
-        document.body.style.top = `-${window.scrollY}px`;
+        document.body.style.top = `-${document.body.dataset.scrollY}px`; // the saved value: after "fixed" the page's own scroll reads 0
         document.body.style.width = '100%';
         document.body.style.overflow = 'hidden';
     }
@@ -2727,25 +2883,24 @@ async function submitLeadForm() {
 
 // ===== Mobile Menu =====
 function toggleMobileMenu() {
-    mobileMenuBtn.classList.toggle('active');
-    mobileNav.classList.toggle('active');
+    const open = !mobileNav.classList.contains('active');
+    mobileMenuBtn.classList.toggle('active', open);
+    mobileNav.classList.toggle('active', open);
+    mobileMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+        mobileNav.scrollTop = 0;
+        // The cursor moves into the menu: its rows come later in the page than the rest of
+        // the top bar, so a keyboard would otherwise walk the whole bar before reaching them
+        const firstRow = mobileNav.querySelector('.nav-link');
+        if (firstRow) firstRow.focus({ preventScroll: true });
+    }
 }
 
 function closeMobileMenu() {
     mobileMenuBtn.classList.remove('active');
     mobileNav.classList.remove('active');
+    mobileMenuBtn.setAttribute('aria-expanded', 'false');
 }
-
-// ===== Scroll Header Effect =====
-const _headerEl = document.querySelector('.header'); // Cache outside handler
-window.addEventListener('scroll', () => {
-    if (!_headerEl) return;
-    if (window.pageYOffset > 100) {
-        _headerEl.style.boxShadow = '0 2px 10px rgba(0,0,0,0.1)';
-    } else {
-        _headerEl.style.boxShadow = 'none';
-    }
-}, { passive: true });
 
 // ===== Welcome Popup (פעם אחת בסשן בלבד) =====
 function setupWelcomePopup() {

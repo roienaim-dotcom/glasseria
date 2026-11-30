@@ -140,6 +140,31 @@
         return lines.join('\n').replace(/\s+$/, '');
     }
 
+    // The "type" line under a product name. In most of the catalogue it simply repeats the
+    // SKU; then it is not shown (the SKU is already on its own line). Capital letters and
+    // spaces are not a difference.
+    function showsType(product) {
+        if (!product) return false;
+        var squash = function (value) { return String(value == null ? '' : value).replace(/\s+/g, '').toLowerCase(); };
+        var type = squash(product.type);
+        return type !== '' && type !== squash(product.sku);
+    }
+
+    // The big headline of the home page. The logo in the top bar already says the shop's
+    // name, so a headline that only repeats it (in any spelling below) is not shown; anything
+    // else the owner writes in the admin panel is.
+    // Longest spelling first, so a shorter one never leaves a tail of a longer one behind.
+    var SHOP_NAMES = ['גלאסרייה', 'glasseria', 'גלאסריה', 'גלסרייה', 'גלסריה'];
+    function showsHomeHeadline(title) {
+        if (typeof title !== 'string') return false;
+        // only letters and digits count: spaces, punctuation, quote marks, the (R) sign and
+        // invisible direction marks (they arrive with pasted text) are not a headline
+        var text = title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+        if (text === '') return false;
+        for (var i = 0; i < SHOP_NAMES.length; i++) text = text.split(SHOP_NAMES[i]).join('');
+        return text !== '';
+    }
+
     // What the browser storage holds can be anything (older site versions, a broken write,
     // another script). Returns a clean list of favourites rows; anything that is not a row
     // is dropped. Old lists of plain product ids are converted to rows.
@@ -280,6 +305,8 @@
         isSelectionComplete: isSelectionComplete,
         favoriteKey: favoriteKey,
         cleanDescription: cleanDescription,
+        showsType: showsType,
+        showsHomeHeadline: showsHomeHeadline,
         normalizeFavorites: normalizeFavorites,
         tidyFavorites: tidyFavorites,
         matchesSearch: matchesSearch,

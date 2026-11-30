@@ -1,0 +1,490 @@
+{
+ "recordedFrom": "the live code, commit 6d94116 (before the redesign)",
+ "recordedOn": "2026-11-30",
+ "writes": [
+  {
+   "op": "--- settings ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "set-merge",
+   "collection": "glasseria_settings",
+   "id": "site",
+   "data": {
+    "bannerText": "מבצע חורף",
+    "bannerVisible": true,
+    "contactHours": "א'-ה' 9:00-18:00",
+    "contactPhone": "052-0000000",
+    "heroSubtitle": "משפט חדש",
+    "heroTitle": "כותרת חדשה",
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- category add ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "add",
+   "collection": "glasseria_categories",
+   "id": "mock1",
+   "data": {
+    "createdAt": "__serverTimestamp__",
+    "image": "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fcategories%2F<time>_picture.webp?alt=media",
+    "name": "קטגוריה חדשה",
+    "order": 7,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- category edit ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "update",
+   "collection": "glasseria_categories",
+   "id": "cat-taps",
+   "data": {
+    "name": "ברזים ואביזרים",
+    "order": 2,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- subcategory add ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "add",
+   "collection": "glasseria_subcategories",
+   "id": "mock2",
+   "data": {
+    "categoryId": "cat-cabinets",
+    "createdAt": "__serverTimestamp__",
+    "name": "ארונות תלויים",
+    "order": 2,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- product edit ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "update",
+   "collection": "glasseria_products",
+   "id": "p-corner",
+   "data": {
+    "category": "מקלחונים",
+    "categoryId": "cat-showers",
+    "colors": [
+     "שקוף",
+     "גרניט"
+    ],
+    "colorsLabel": "זכוכית",
+    "colorsPrices": [
+     {
+      "color": "גרניט",
+      "price": 950
+     }
+    ],
+    "description": "",
+    "hidden": true,
+    "hidePrice": false,
+    "image": "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fproducts%2Fcorner-1.webp?alt=media",
+    "images": [
+     "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fproducts%2Fcorner-1.webp?alt=media"
+    ],
+    "name": "מקלחון פינתי",
+    "order": 2,
+    "outOfStock": false,
+    "price": 900,
+    "salePrice": 800,
+    "sizes": [
+     "76-79",
+     "86-89",
+     "96-99"
+    ],
+    "sizesPrices": [],
+    "sku": "PR405B",
+    "subcategoryId": "sub-corner",
+    "type": "פינתי",
+    "updatedAt": "__serverTimestamp__",
+    "variantPrices": [
+     {
+      "color": "שקוף",
+      "price": 920,
+      "size": "76-79"
+     }
+    ]
+   }
+  },
+  {
+   "op": "--- product add ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "add",
+   "collection": "glasseria_products",
+   "id": "mock3",
+   "data": {
+    "category": "מקלחונים",
+    "categoryId": "cat-showers",
+    "colors": [
+     "לבן",
+     "שחור"
+    ],
+    "colorsLabel": "זכוכית",
+    "colorsPrices": [],
+    "createdAt": "__serverTimestamp__",
+    "description": "שורה ראשונה\nשורה שנייה",
+    "hidden": false,
+    "hidePrice": false,
+    "image": "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fproducts%2F<time>_0_a.webp?alt=media",
+    "images": [
+     "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fproducts%2F<time>_0_a.webp?alt=media",
+     "https://mock.storage.invalid/v0/b/mock/o/glasseria%2Fproducts%2F<time>_1_b.webp?alt=media"
+    ],
+    "name": "מוצר חדש לבדיקה",
+    "order": 8,
+    "outOfStock": true,
+    "price": 500,
+    "salePrice": null,
+    "sizes": [
+     "60",
+     "80"
+    ],
+    "sizesPrices": [
+     {
+      "price": 550,
+      "size": "60"
+     }
+    ],
+    "sku": "NEW-1",
+    "subcategoryId": "sub-front",
+    "type": "דגם חדש",
+    "updatedAt": "__serverTimestamp__",
+    "variantPrices": []
+   }
+  },
+  {
+   "op": "--- bulk category ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-malibu",
+   "data": {
+    "category": "מקלחונים",
+    "categoryId": "cat-showers",
+    "subcategoryId": "sub-corner"
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-lotus",
+   "data": {
+    "category": "מקלחונים",
+    "categoryId": "cat-showers",
+    "subcategoryId": "sub-corner"
+   }
+  },
+  {
+   "op": "--- bulk prices ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-life",
+   "data": {
+    "price": 440,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-nocat",
+   "data": {
+    "price": 109,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- products order ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-malibu",
+   "data": {
+    "order": 0
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-lotus",
+   "data": {
+    "order": 1
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-corner",
+   "data": {
+    "order": 2
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-front",
+   "data": {
+    "order": 3
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-hidden",
+   "data": {
+    "order": 4
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-out",
+   "data": {
+    "order": 5
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-life",
+   "data": {
+    "order": 6
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "p-nocat",
+   "data": {
+    "order": 7
+   }
+  },
+  {
+   "op": "batch-update",
+   "collection": "glasseria_products",
+   "id": "mock3",
+   "data": {
+    "order": 8
+   }
+  },
+  {
+   "op": "--- inquiries ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "update",
+   "collection": "glasseria_inquiries",
+   "id": "inq-new-wa",
+   "data": {
+    "status": "handled"
+   }
+  },
+  {
+   "op": "update",
+   "collection": "glasseria_inquiries",
+   "id": "inq-new-form",
+   "data": {
+    "notes": "לחזור מחר בבוקר"
+   }
+  },
+  {
+   "op": "delete",
+   "collection": "glasseria_inquiries",
+   "id": "inq-old",
+   "data": null
+  },
+  {
+   "op": "--- deletions ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "delete",
+   "collection": "glasseria_products",
+   "id": "p-nocat",
+   "data": null
+  },
+  {
+   "op": "--- deletions that go through ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "delete",
+   "collection": "glasseria_subcategories",
+   "id": "mock2",
+   "data": null
+  },
+  {
+   "op": "delete",
+   "collection": "glasseria_categories",
+   "id": "mock1",
+   "data": null
+  },
+  {
+   "op": "--- logs clean ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "batch-delete",
+   "collection": "glasseria_logs",
+   "id": "log-old",
+   "data": null
+  },
+  {
+   "op": "--- csv import ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  },
+  {
+   "op": "add",
+   "collection": "glasseria_categories",
+   "id": "mock4",
+   "data": {
+    "createdAt": "__serverTimestamp__",
+    "name": "קטגוריה מיובאת",
+    "order": 3,
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "batch-set",
+   "collection": "glasseria_products",
+   "id": "mock5",
+   "data": {
+    "category": "קטגוריה מיובאת",
+    "categoryId": "mock4",
+    "colors": [],
+    "createdAt": "__serverTimestamp__",
+    "description": "",
+    "image": "",
+    "images": [],
+    "name": "מוצר מיובא א",
+    "order": 8,
+    "price": 120,
+    "sizes": [],
+    "sizesPrices": [],
+    "sku": "IMP-1",
+    "subcategoryId": null,
+    "type": "",
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "batch-set",
+   "collection": "glasseria_products",
+   "id": "mock6",
+   "data": {
+    "category": "קטגוריה מיובאת",
+    "categoryId": "mock4",
+    "colors": [],
+    "createdAt": "__serverTimestamp__",
+    "description": "",
+    "image": "",
+    "images": [],
+    "name": "מוצר מיובא ב",
+    "order": 9,
+    "price": 340,
+    "sizes": [],
+    "sizesPrices": [],
+    "sku": "IMP-2",
+    "subcategoryId": null,
+    "type": "",
+    "updatedAt": "__serverTimestamp__"
+   }
+  },
+  {
+   "op": "--- exports ---",
+   "collection": "",
+   "id": "",
+   "data": null
+  }
+ ],
+ "uploads": [
+  {
+   "path": "glasseria/categories/<time>_picture.webp",
+   "type": "image/webp",
+   "metadata": {
+    "cacheControl": "public, max-age=31536000, immutable"
+   }
+  },
+  {
+   "path": "glasseria/products/<time>_0_a.webp",
+   "type": "image/webp",
+   "metadata": {
+    "cacheControl": "public, max-age=31536000, immutable"
+   }
+  },
+  {
+   "path": "glasseria/products/<time>_1_b.webp",
+   "type": "image/webp",
+   "metadata": {
+    "cacheControl": "public, max-age=31536000, immutable"
+   }
+  }
+ ],
+ "deletedFiles": [
+  "https://mock.storage.invalid/v0/b/mock/o/glasseria/products/corner-2.webp?alt=media",
+  "https://mock.storage.invalid/v0/b/mock/o/glasseria/products/nocat-own.webp?alt=media",
+  "https://mock.storage.invalid/v0/b/mock/o/glasseria/categories/<time>_picture.webp?alt=media"
+ ],
+ "downloads": 2,
+ "dialogs": [
+  "confirm: לעדכן 2 מוצרים?",
+  "alert: ✅ 2 מוצרים עודכנו בהצלחה",
+  "confirm: עדכון מחירים (10%) ל-2 מוצרים. גם מחירי מידות/צבעים/וריאנטים יעודכנו. דוגמאות: • ברז מטבח נשלף Life: ₪400 ← ₪440 • מוצר בלי תת-קטגוריה: ₪99.5 ← ₪109 להמשיך?",
+  "alert: ✅ המחירים של 2 מוצרים עודכנו בהצלחה",
+  "alert: לא ניתן למחוק תת-קטגוריה זו - יש 2 מוצרים משויכים אליה. העבירו או מחקו אותם קודם.",
+  "alert: לא ניתן למחוק קטגוריה זו - יש 1 תתי-קטגוריות משויכים אליה. העבירו או מחקו אותם קודם.",
+  "confirm: למחוק לוגים ישנים מלפני 7 ימים?",
+  "alert: נמחקו 1 לוגים ישנים"
+ ],
+ "pageErrors": []
+}
