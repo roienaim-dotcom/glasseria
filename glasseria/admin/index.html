@@ -2363,6 +2363,11 @@
         // Initialize Firebase
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
+        // Same connection fix as the public site (see js/firebase-config.js for the full
+        // explanation and the measurements of 30.11.2026): with the SDK defaults the data
+        // sometimes waits 30-45 seconds on a computer. Must stay right after firestore() and
+        // before any other use of db. Do NOT add { merge: true }.
+        db.settings({ experimentalForceLongPolling: true });
         const storage = firebase.storage();
         const auth = firebase.auth();
         

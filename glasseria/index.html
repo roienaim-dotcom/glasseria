@@ -67,6 +67,19 @@
         <div class="container">
             <h1 id="hero-title">קטלוג מוצרים</h1>
             <p id="hero-subtitle">בחרו את המוצרים האהובים עליכם ושלחו לנו ב-WhatsApp</p>
+            <form class="site-search" id="site-search" role="search" novalidate>
+                <svg class="site-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <input type="search" id="site-search-input" class="site-search-input" placeholder="חיפוש לפי שם מוצר או מק&quot;ט" aria-label="חיפוש לפי שם מוצר או מק&quot;ט" autocomplete="off" enterkeyhint="search" maxlength="60">
+                <button type="button" class="site-search-clear" id="site-search-clear" aria-label="נקה חיפוש" hidden>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                </button>
+            </form>
         </div>
     </section>
 
@@ -159,6 +172,7 @@
             </svg>
             <p>עדיין לא בחרתם מוצרים</p>
         </div>
+        <div class="favorites-message" id="favorites-message" role="status" style="display: none;"></div>
         <div class="favorites-actions">
             <button class="btn-clear" id="btn-clear">נקה הכל</button>
             <button class="btn-whatsapp" id="btn-whatsapp">
@@ -223,18 +237,20 @@
                 </svg>
             </button>
             <div id="lead-form-view">
-                <h3 class="lead-title">השארת פרטים</h3>
-                <p class="lead-subtitle">השאירו שם וטלפון — ונחזור אליכם בהקדם</p>
-                <label class="lead-label" for="lead-name">שם *</label>
-                <input type="text" id="lead-name" class="lead-input" autocomplete="name" maxlength="100">
-                <label class="lead-label" for="lead-phone">טלפון *</label>
-                <input type="tel" id="lead-phone" class="lead-input" inputmode="tel" autocomplete="tel" placeholder="050-1234567" maxlength="20">
-                <label class="lead-label" for="lead-note">הודעה (לא חובה)</label>
-                <textarea id="lead-note" class="lead-input lead-textarea" rows="2" maxlength="1000"></textarea>
-                <input type="text" id="lead-company" class="lead-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-                <div class="lead-cart-note" id="lead-cart-note" style="display: none;">המוצרים שבחרתם יצורפו לפנייה 🛒</div>
-                <div class="lead-error" id="lead-error" style="display: none;"></div>
-                <button class="lead-submit-btn" id="lead-submit-btn">שלחו לי</button>
+                <form id="lead-form" novalidate>
+                    <h3 class="lead-title">השארת פרטים</h3>
+                    <p class="lead-subtitle">השאירו שם וטלפון — ונחזור אליכם בהקדם</p>
+                    <label class="lead-label" for="lead-name">שם *</label>
+                    <input type="text" id="lead-name" class="lead-input" autocomplete="name" maxlength="100">
+                    <label class="lead-label" for="lead-phone">טלפון *</label>
+                    <input type="tel" id="lead-phone" class="lead-input" inputmode="tel" autocomplete="tel" placeholder="050-1234567" maxlength="30">
+                    <label class="lead-label" for="lead-note">הודעה (לא חובה)</label>
+                    <textarea id="lead-note" class="lead-input lead-textarea" rows="2" maxlength="1000"></textarea>
+                    <input type="text" id="lead-f7" name="f7" class="lead-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <div class="lead-cart-note" id="lead-cart-note" style="display: none;">המוצרים שבחרתם יצורפו לפנייה 🛒</div>
+                    <div class="lead-error" id="lead-error" role="alert" style="display: none;"></div>
+                    <button type="submit" class="lead-submit-btn" id="lead-submit-btn">שלחו לי</button>
+                </form>
             </div>
             <div id="lead-success-view" style="display: none;">
                 <div class="lead-success-icon" aria-hidden="true">✓</div>
@@ -302,6 +318,7 @@
     <script defer src="js/firebase-config.js"></script>
     <script defer src="js/logger.js"></script>
     <script defer src="js/carousel.js"></script>
+    <script defer src="js/catalog-logic.js"></script>
     <script defer src="js/app.js"></script>
     <script defer src="js/accessibility-widget.js"></script>
 </body>

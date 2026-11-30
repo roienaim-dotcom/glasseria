@@ -1,6 +1,29 @@
 // ===== Glasseria Catalog App with Dynamic Categories =====
 // Updated with Size & Color Selection before adding to favorites
 
+// js/catalog-logic.js must arrive before this file. If it did not (blocked, network error,
+// not published), stop here with the usual "could not load" message and its refresh button
+// instead of an endless opening screen. Self-contained on purpose: nothing below has run yet.
+if (typeof CatalogLogic === 'undefined') {
+    const splash = document.getElementById('loading');
+    if (splash && splash.parentNode) {
+        const box = document.createElement('div');
+        box.id = 'loading-error';
+        box.style.cssText = 'text-align:center;padding:20px;color:#c62828;font-weight:500;';
+        const text = document.createElement('p');
+        text.textContent = 'לא הצלחנו לטעון את המוצרים. בדקו את החיבור לאינטרנט ונסו לרענן.';
+        const refresh = document.createElement('button');
+        refresh.textContent = 'רענן דף';
+        refresh.style.cssText = 'margin-top:10px;padding:10px 24px;background:#1a1a1a;color:#fff;border:none;border-radius:8px;cursor:pointer;font-family:inherit;font-size:14px;min-height:44px;';
+        refresh.addEventListener('click', () => location.reload());
+        box.appendChild(text);
+        box.appendChild(refresh);
+        splash.parentNode.insertBefore(box, splash.nextSibling);
+        splash.style.display = 'none';
+    }
+    throw new Error('js/catalog-logic.js did not load - the catalogue cannot start');
+}
+
 // Safe localStorage/sessionStorage helpers (some in-app browsers block storage)
 let _storageBlockedWarned = false;
 function _warnStorageBlocked(e) {
@@ -75,6 +98,9 @@ document.head.appendChild(favoritesAnimationStyles);
 // WhatsApp Number
 const WHATSAPP_NUMBER = '972524048371';
 
+// Price / selection / favourites rules shared with the Node tests (js/catalog-logic.js)
+const hasActiveSale = CatalogLogic.hasActiveSale;
+
 // Contact details shown in the header / footer / mobile nav. The admin settings doc
 // (contactPhone / contactHours) overrides these; they are the hardcoded fallbacks.
 const CONTACT_PHONE_DEFAULT = '052-404-8371';
@@ -83,6 +109,10 @@ let contactHours = '';
 
 // Lead form ("נחזור אליכם") state: whether the current open modal should attach the cart
 let leadFromCart = false;
+// When the lead form was first opened for the current inquiry (0 = not yet). A form sent
+// within 2 seconds of that is marked as a suspected robot. Closing and reopening does not
+// restart the clock; a successful send does.
+let leadOpenedAt = 0;
 
 // State
 let categories = [];
@@ -91,10 +121,11 @@ let products = [];
 // favorites now stores objects: { id, selectedSize, selectedColor }
 let favorites = [];
 try {
-    favorites = JSON.parse(localStorage.getItem('glasseria_favorites')) || [];
-    // Migration: convert old format (array of IDs) to new format (array of objects)
-    if (favorites.length > 0 && typeof favorites[0] === 'string') {
-        favorites = favorites.map(id => ({ id, selectedSize: null, selectedColor: null }));
+    const storedFavorites = JSON.parse(localStorage.getItem('glasseria_favorites'));
+    // Whatever is stored (old list of ids, a broken value) becomes a clean list of rows,
+    // so a bad value can never stop the catalogue from loading
+    favorites = CatalogLogic.normalizeFavorites(storedFavorites);
+    if (storedFavorites != null && JSON.stringify(storedFavorites) !== JSON.stringify(favorites)) {
         localStorage.setItem('glasseria_favorites', JSON.stringify(favorites));
     }
 } catch (e) {
@@ -112,6 +143,14 @@ let lightboxCurrentIndex = 0;
 
 // Selection Modal State
 let pendingFavoriteProduct = null;
+
+// Search by product name or SKU: the results are a products view with this "category"
+const SEARCH_VIEW = '__search__';
+const SEARCH_MIN_CHARS = 2;
+const EMPTY_CATEGORY_TEXT = 'אין מוצרים בקטגוריה זו';
+let currentSearchQuery = '';
+let searchDebounce = null;
+let leavingSearchByTyping = false;
 
 // Lazy Rendering State
 let renderedCount = 0;
@@ -247,6 +286,16 @@ function setupHistoryNavigation() {
     
     // האזנה ללחיצה על כפתור "קודם" בדפדפן
     window.addEventListener('popstate', (e) => {
+        // Leaving the search results because the visitor deleted the text is our own step
+        // back: the visitor is still typing, so the field is left alone. Any other Back /
+        // Forward takes the cursor out of the field, so the field can follow the screen.
+        const stillTyping = leavingSearchByTyping;
+        leavingSearchByTyping = false;
+        clearTimeout(searchDebounce); // a search that was waiting must not run after this navigation
+        if (!stillTyping) {
+            const searchInput = document.getElementById('site-search-input');
+            if (searchInput) searchInput.blur();
+        }
         if (e.state) {
             restoreState(e.state);
         } else {
@@ -272,11 +321,14 @@ function restoreState(state) {
             showCategoriesView();
         }
     } else if (state.view === 'products') {
+        // Each search step in the history carries its own text
+        if (state.categoryId === SEARCH_VIEW && state.query) currentSearchQuery = state.query;
         showProductsWithoutHistory(state.categoryId, state.subcategoryId);
     }
 }
 
 function showCategoriesView() {
+    clearTimeout(searchDebounce); // a search that was waiting must not override this screen
     currentView = 'categories';
     currentCategoryId = null;
     currentSubcategoryId = null;
@@ -285,8 +337,83 @@ function showCategoriesView() {
     document.getElementById('products').style.display = 'block';
     currentCategoryTitle.textContent = 'מוצרים נבחרים';
     hideProductsBackButton();
+    setEmptyProductsText(EMPTY_CATEGORY_TEXT);
     renderHomepageProducts();
     setActiveNav('all');
+    syncSearchField();
+}
+
+// ===== Search by product name or SKU =====
+function setEmptyProductsText(text) {
+    const el = noProducts ? noProducts.querySelector('p') : null;
+    if (el) el.textContent = text;
+}
+
+function isSearchView() {
+    return currentView === 'products' && currentCategoryId === SEARCH_VIEW;
+}
+
+// Keeps the field in step with the screen: the search text on the results, empty anywhere
+// else. Never touches the field while the visitor is typing in it.
+function syncSearchField() {
+    const input = document.getElementById('site-search-input');
+    const clear = document.getElementById('site-search-clear');
+    if (!input) return;
+    if (document.activeElement !== input) input.value = isSearchView() ? currentSearchQuery : '';
+    if (clear) clear.hidden = input.value === '';
+}
+
+function searchHistoryState() {
+    return { view: 'products', categoryId: SEARCH_VIEW, subcategoryId: null, query: currentSearchQuery };
+}
+
+// Reads the field and shows the results (two letters and up) or leaves them.
+// The whole search is ONE step in the browser history: entering the results adds the step,
+// typing more updates it, and deleting the text goes back over it - so clearing a search
+// never leaves a dead step for the Back button.
+function applySearchInput() {
+    const input = document.getElementById('site-search-input');
+    if (!input) return;
+    const query = input.value.trim();
+    if (query.length >= SEARCH_MIN_CHARS) {
+        const alreadyInResults = isSearchView();
+        currentSearchQuery = query;
+        showProductsWithoutHistory(SEARCH_VIEW, null);
+        if (alreadyInResults) {
+            history.replaceState(searchHistoryState(), '', window.location.pathname);
+        } else {
+            history.pushState(searchHistoryState(), '', window.location.pathname);
+        }
+    } else if (isSearchView()) {
+        // The text was deleted: return to the screen the search started from
+        leavingSearchByTyping = true;
+        history.back();
+    }
+}
+
+function setupSearch() {
+    const form = document.getElementById('site-search');
+    const input = document.getElementById('site-search-input');
+    const clear = document.getElementById('site-search-clear');
+    if (!form || !input) return;
+    form.addEventListener('submit', (e) => {
+        e.preventDefault(); // Enter must not reload the page
+        clearTimeout(searchDebounce);
+        applySearchInput();
+        input.blur(); // closes the phone keyboard so the results are visible
+    });
+    input.addEventListener('input', () => {
+        if (clear) clear.hidden = input.value === '';
+        clearTimeout(searchDebounce);
+        searchDebounce = setTimeout(applySearchInput, 250);
+    });
+    if (clear) clear.addEventListener('click', () => {
+        input.value = '';
+        clear.hidden = true;
+        clearTimeout(searchDebounce);
+        applySearchInput();
+        input.focus();
+    });
 }
 
 // Homepage shows a curated sample (1-2 per category) instead of the full catalog,
@@ -330,6 +457,7 @@ function createSelectionModal() {
                 </div>
             </div>
             <div class="selection-modal-body">
+                <div class="selection-existing" id="selection-existing" style="display: none;"></div>
                 <div class="selection-group" id="selection-sizes-group" style="display: none;">
                     <label>בחר מידה:</label>
                     <div class="selection-options" id="selection-sizes"></div>
@@ -338,6 +466,7 @@ function createSelectionModal() {
                     <label id="selection-colors-label">בחר צבע:</label>
                     <div class="selection-options" id="selection-colors"></div>
                 </div>
+                <div class="selection-modal-price" id="selection-modal-price"></div>
                 <div class="selection-note" id="selection-note" style="display: none;">
                     <span>💡</span> ניתן להוסיף גם בלי לבחור מידה/צבע
                 </div>
@@ -347,7 +476,7 @@ function createSelectionModal() {
                     <svg viewBox="0 0 24 24">
                         <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
                     </svg>
-                    הוסף למועדפים
+                    <span id="btn-add-favorite-label">הוסף למועדפים</span>
                 </button>
             </div>
         </div>
@@ -362,9 +491,115 @@ function createSelectionModal() {
     document.getElementById('btn-add-favorite').addEventListener('click', confirmAddToFavorites);
 }
 
+// The product the selection window is open for. Only the id is kept, so a background
+// catalogue update cannot leave the window holding a stale product object.
+function getPendingProduct() {
+    if (!pendingFavoriteProduct) return null;
+    return products.find(p => p.id === pendingFavoriteProduct.productId) || null;
+}
+
+// Size / colour currently marked in the selection window (null when none)
+function getSelectionModalChoice() {
+    const sizeBtn = document.querySelector('#selection-sizes .selection-option.selected');
+    const colorBtn = document.querySelector('#selection-colors .selection-option.selected');
+    return {
+        size: sizeBtn ? sizeBtn.dataset.value : null,
+        color: colorBtn ? colorBtn.dataset.value : null
+    };
+}
+
+// Fills one group of options. Values go in through textContent / dataset, never through
+// HTML strings, so quotes in a value (ס"מ, בוצ'ר) cannot break it.
+function fillSelectionOptions(container, values, type, selectedValue) {
+    container.innerHTML = '';
+    values.forEach(value => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'selection-option';
+        btn.dataset.type = type;
+        btn.dataset.value = value;
+        btn.textContent = value;
+        if (value === selectedValue) btn.classList.add('selected');
+        btn.addEventListener('click', () => {
+            container.querySelectorAll('.selection-option').forEach(b => b.classList.remove('selected'));
+            btn.classList.add('selected');
+            updateSelectionModalPrice();
+        });
+        container.appendChild(btn);
+    });
+}
+
+function updateSelectionModalPrice() {
+    const priceEl = document.getElementById('selection-modal-price');
+    const product = getPendingProduct();
+    if (!priceEl || !product) return;
+    if (product.hidePrice) {
+        priceEl.innerHTML = '<span class="quote-text">קבל הצעת מחיר</span>';
+        return;
+    }
+    const { size, color } = getSelectionModalChoice();
+    priceEl.innerHTML = priceHtml(CatalogLogic.getPriceInfo(product, size, color));
+}
+
+// "Already in the list" block: each saved variant of this product with its own remove button
+let lastExistingRemoveAt = 0;
+function renderSelectionExisting() {
+    const box = document.getElementById('selection-existing');
+    const label = document.getElementById('btn-add-favorite-label');
+    const product = getPendingProduct();
+    if (!box || !product) return;
+    const entries = getFavoritesOf(product.id);
+    if (label) label.textContent = entries.length > 0 ? 'הוסף מידה/צבע נוסף' : 'הוסף למועדפים';
+    box.innerHTML = '';
+    if (entries.length === 0) {
+        box.style.display = 'none';
+        return;
+    }
+    const title = document.createElement('div');
+    title.className = 'selection-existing-title';
+    title.textContent = 'כבר ברשימה:';
+    box.appendChild(title);
+    entries.forEach(fav => {
+        const row = document.createElement('div');
+        row.className = 'selection-existing-item';
+        const parts = [];
+        if (fav.selectedSize) parts.push('מידה: ' + fav.selectedSize);
+        if (fav.selectedColor) parts.push(getProductColorsLabel(product, 'singular') + ': ' + fav.selectedColor);
+        const qty = Math.max(1, parseInt(fav.quantity) || 1);
+        const text = document.createElement('span');
+        text.textContent = (parts.length ? parts.join(' | ') : 'בלי מידה/צבע') + (qty > 1 ? ' ×' + qty : '');
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'selection-existing-remove';
+        remove.setAttribute('aria-label', 'הסר מהרשימה');
+        remove.textContent = 'הסר'; // a word, so it cannot be mistaken for the window's close button
+        remove.addEventListener('click', () => {
+            // The list is redrawn after a removal and the next row lands under the finger:
+            // a second tap right away must not remove that one too
+            if (Date.now() - lastExistingRemoveAt < 400) return;
+            lastExistingRemoveAt = Date.now();
+            removeFavoriteEntry(fav.id, fav.selectedSize, fav.selectedColor);
+            if (getFavoritesOf(product.id).length === 0) {
+                closeSelectionModal();
+            } else {
+                renderSelectionExisting();
+            }
+        });
+        row.appendChild(text);
+        row.appendChild(remove);
+        box.appendChild(row);
+    });
+    box.style.display = 'block';
+}
+
 // ===== Open Selection Modal =====
-function openSelectionModal(product, sourceButton) {
-    pendingFavoriteProduct = { product, sourceButton };
+// preselected: what the customer already chose in the product window. A dimension with a
+// single value is marked automatically.
+function openSelectionModal(product, sourceButton, preselected = { size: null, color: null }) {
+    // The second tap of a double tap on a heart must not land on the window that just
+    // opened (it would close it at once, or pick a size the visitor never chose)
+    shieldTaps();
+    pendingFavoriteProduct = { productId: product.id, sourceButton };
     
     const modal = document.getElementById('selection-modal');
     const modalImage = document.getElementById('selection-modal-image');
@@ -375,58 +610,39 @@ function openSelectionModal(product, sourceButton) {
     const sizesContainer = document.getElementById('selection-sizes');
     const colorsContainer = document.getElementById('selection-colors');
     const selectionNote = document.getElementById('selection-note');
+    const auto = CatalogLogic.getAutoSelection(product);
+    const sizes = product.sizes || [];
+    const colors = product.colors || [];
     
     // Set product info
-    const firstImage = getProductImages(product)[0];
-    modalImage.innerHTML = `<img src="${firstImage}" alt="${product.name}" onerror="this.onerror=null;this.src='images/placeholder.svg'">`;
+    modalImage.innerHTML = '';
+    const img = document.createElement('img');
+    img.alt = product.name || '';
+    img.onerror = function () { this.onerror = null; this.src = 'images/placeholder.svg'; };
+    img.src = getProductImages(product)[0];
+    modalImage.appendChild(img);
     modalName.textContent = product.name;
     modalSku.textContent = `מק"ט: ${product.sku || '-'}`;
     
-    // Set sizes
-    if (product.sizes && product.sizes.length > 0) {
-        sizesGroup.style.display = 'block';
-        sizesContainer.innerHTML = product.sizes.map(size => `
-            <button class="selection-option" data-type="size" data-value="${size}">${size}</button>
-        `).join('');
-        
-        // Add click handlers for sizes
-        sizesContainer.querySelectorAll('.selection-option').forEach(btn => {
-            btn.addEventListener('click', () => {
-                sizesContainer.querySelectorAll('.selection-option').forEach(b => b.classList.remove('selected'));
-                btn.classList.add('selected');
-            });
-        });
-    } else {
-        sizesGroup.style.display = 'none';
-    }
-    
-    // Set colors
-    if (product.colors && product.colors.length > 0) {
-        colorsGroup.style.display = 'block';
+    sizesGroup.style.display = sizes.length > 0 ? 'block' : 'none';
+    fillSelectionOptions(sizesContainer, sizes, 'size', (preselected && preselected.size) || auto.size);
+
+    colorsGroup.style.display = colors.length > 0 ? 'block' : 'none';
+    if (colors.length > 0) {
         document.getElementById('selection-colors-label').textContent = getProductColorsLabel(product, 'select');
-        colorsContainer.innerHTML = product.colors.map(color => `
-            <button class="selection-option" data-type="color" data-value="${color}">${color}</button>
-        `).join('');
-        
-        // Add click handlers for colors
-        colorsContainer.querySelectorAll('.selection-option').forEach(btn => {
-            btn.addEventListener('click', () => {
-                colorsContainer.querySelectorAll('.selection-option').forEach(b => b.classList.remove('selected'));
-                btn.classList.add('selected');
-            });
-        });
-    } else {
-        colorsGroup.style.display = 'none';
     }
+    fillSelectionOptions(colorsContainer, colors, 'color', (preselected && preselected.color) || auto.color);
     
     // Show note if there are options to select
-    if ((product.sizes && product.sizes.length > 0) || (product.colors && product.colors.length > 0)) {
-        selectionNote.style.display = 'flex';
-    } else {
-        selectionNote.style.display = 'none';
-    }
+    selectionNote.style.display = (sizes.length > 0 || colors.length > 0) ? 'flex' : 'none';
+
+    renderSelectionExisting();
+    updateSelectionModalPrice();
     
     modal.classList.add('active');
+    // Always start at the top (the scrolling part keeps its position between openings)
+    const scrollArea = modal.querySelector('.selection-modal-body');
+    if (scrollArea) scrollArea.scrollTop = 0;
     // Lock body scroll - only if not already locked by another modal (e.g. the product
     // modal). When body is already fixed, window.scrollY is 0 and saving it would
     // overwrite the user's real position - dumping them at the top on close.
@@ -439,9 +655,20 @@ function openSelectionModal(product, sourceButton) {
     }
 }
 
+// For a moment after a window closes, taps are swallowed: the second tap of a double tap
+// would otherwise land on whatever is behind the window (a product card, usually).
+function shieldTaps() {
+    if (document.querySelector('.tap-shield')) return;
+    const shield = document.createElement('div');
+    shield.className = 'tap-shield';
+    document.body.appendChild(shield);
+    setTimeout(() => shield.remove(), 350);
+}
+
 // ===== Close Selection Modal =====
 function closeSelectionModal() {
     const modal = document.getElementById('selection-modal');
+    if (modal.classList.contains('active')) shieldTaps();
     modal.classList.remove('active');
     pendingFavoriteProduct = null;
     
@@ -465,26 +692,33 @@ function closeSelectionModal() {
 function confirmAddToFavorites() {
     if (!pendingFavoriteProduct) return;
     
-    const { product, sourceButton } = pendingFavoriteProduct;
+    const { productId, sourceButton } = pendingFavoriteProduct;
+    const { size, color } = getSelectionModalChoice();
     
-    // Get selected size and color
-    const selectedSizeBtn = document.querySelector('#selection-sizes .selection-option.selected');
-    const selectedColorBtn = document.querySelector('#selection-colors .selection-option.selected');
-    
-    const selectedSize = selectedSizeBtn ? selectedSizeBtn.dataset.value : null;
-    const selectedColor = selectedColorBtn ? selectedColorBtn.dataset.value : null;
-    
-    // Add to favorites with selections
-    addToFavorites(product.id, selectedSize, selectedColor, sourceButton);
+    // The product can disappear while the window is open (deleted in the admin panel)
+    const live = getPendingProduct();
+    const stillExists = !!live && !live.hidden;
+    if (stillExists) {
+        addToFavorites(productId, size, color, sourceButton);
+    }
     
     closeSelectionModal();
     
     // הצגת אנימציית הצלחה וסגירת מודל המוצר
     if (productModal.classList.contains('active')) {
-        showAddedToFavoritesAnimation(() => {
+        if (stillExists) {
+            showAddedToFavoritesAnimation(closeProductModalIfOpen);
+        } else {
+            // Nothing was added: no "added" animation, just leave the stale product window
             closeProductModal();
-        });
+        }
     }
+}
+
+// Runs when the "added" animation ends. If the visitor already closed the product window
+// (Escape), closing it again would throw the page back to an old scroll position.
+function closeProductModalIfOpen() {
+    if (productModal.classList.contains('active')) closeProductModal();
 }
 
 // ===== Added to Favorites Animation =====
@@ -520,32 +754,73 @@ function showAddedToFavoritesAnimation(callback) {
     }, 1200);
 }
 
-// ===== Helper: Check if product is in favorites =====
+// ===== Favourites helpers =====
+// A favourites row is one product + size + colour (CatalogLogic.favoriteKey), so the same
+// product can be listed in several variants. Saved shape is unchanged:
+// { id, selectedSize, selectedColor, quantity }.
 function isProductInFavorites(productId) {
     return favorites.some(fav => fav.id === productId);
 }
 
-// ===== Helper: Find favorite by product ID =====
-function findFavorite(productId) {
-    return favorites.find(fav => fav.id === productId);
+function getFavoritesOf(productId) {
+    return favorites.filter(fav => fav.id === productId);
+}
+
+function findFavoriteEntry(productId, selectedSize, selectedColor) {
+    const key = CatalogLogic.favoriteKey({ id: productId, selectedSize, selectedColor });
+    return favorites.find(fav => CatalogLogic.favoriteKey(fav) === key);
+}
+
+// Entries the customer can actually see: the product exists and is not hidden.
+// Hidden products stay saved, so they return if the owner shows them again.
+function getVisibleFavorites() {
+    return favorites.filter(fav => {
+        const product = products.find(p => p.id === fav.id);
+        return product && !product.hidden;
+    });
+}
+
+function saveFavorites() {
+    safeSetStorage('glasseria_favorites', JSON.stringify(favorites));
+    updateFavoritesCount();
+    renderFavoritesList();
+}
+
+// Card heart and the open product-window button follow "is this product in the list?"
+function syncFavoriteButtons(productId) {
+    const active = isProductInFavorites(productId);
+    document.querySelectorAll('.product-card .favorite-btn').forEach(btn => {
+        if (btn.dataset.id === productId) btn.classList.toggle('active', active);
+    });
+    const modalBtn = document.querySelector('.modal-favorite-btn');
+    if (modalBtn && modalBtn.dataset.id === productId) {
+        // red ("active") only while the button really says "remove"
+        modalBtn.classList.toggle('active', modalFavoriteIsRemove(productId));
+        const label = modalBtn.querySelector('.modal-favorite-label');
+        if (label) label.textContent = modalFavoriteLabel(productId);
+    }
 }
 
 // ===== Add to Favorites =====
 function addToFavorites(productId, selectedSize, selectedColor, button) {
-    favorites.push({
-        id: productId,
-        selectedSize: selectedSize,
-        selectedColor: selectedColor,
-        quantity: 1
-    });
+    const existing = findFavoriteEntry(productId, selectedSize, selectedColor);
+    if (existing) {
+        // Same product in the same size and colour: one row, higher quantity
+        existing.quantity = Math.max(1, parseInt(existing.quantity) || 1) + 1;
+    } else {
+        favorites.push({
+            id: productId,
+            selectedSize: selectedSize || null,
+            selectedColor: selectedColor || null,
+            quantity: 1
+        });
+    }
 
     if (button) {
         button.classList.add('active');
     }
 
-    safeSetStorage('glasseria_favorites', JSON.stringify(favorites));
-    updateFavoritesCount();
-    renderFavoritesList();
+    saveFavorites();
 
     // Analytics: favorite adds (intent signal). One per product per session.
     const favProduct = products.find(p => p.id === productId);
@@ -554,74 +829,67 @@ function addToFavorites(productId, selectedSize, selectedColor, button) {
         productName: favProduct ? favProduct.name : ''
     });
 
-    // Update card button if exists
-    const cardBtn = document.querySelector(`.product-card .favorite-btn[data-id="${productId}"]`);
-    if (cardBtn && cardBtn !== button) {
-        cardBtn.classList.add('active');
-    }
+    syncFavoriteButtons(productId);
 }
 
 // ===== Remove from Favorites =====
-function removeFromFavorites(productId, button) {
-    const index = favorites.findIndex(fav => fav.id === productId);
-    if (index !== -1) {
-        favorites.splice(index, 1);
-    }
-    
-    if (button) {
-        button.classList.remove('active');
-    }
-    
-    safeSetStorage('glasseria_favorites', JSON.stringify(favorites));
-    updateFavoritesCount();
-    renderFavoritesList();
+// Removes exactly one row (that product in that size and colour)
+function removeFavoriteEntry(productId, selectedSize, selectedColor) {
+    const entry = findFavoriteEntry(productId, selectedSize, selectedColor);
+    if (!entry) return;
+    favorites.splice(favorites.indexOf(entry), 1);
+    saveFavorites();
+    syncFavoriteButtons(productId);
+}
 
-    // Update card button if exists
-    const cardBtn = document.querySelector(`.product-card .favorite-btn[data-id="${productId}"]`);
-    if (cardBtn && cardBtn !== button) {
-        cardBtn.classList.remove('active');
+// Removes every row of the product
+function removeAllFavoritesOf(productId) {
+    favorites = favorites.filter(fav => fav.id !== productId);
+    saveFavorites();
+    syncFavoriteButtons(productId);
+}
+
+// ===== Toggle Favorite (the heart on a product card) =====
+// A product "has a real choice" when some dimension offers more than one value.
+function hasRealChoice(product) {
+    const auto = CatalogLogic.getAutoSelection(product);
+    return !CatalogLogic.isSelectionComplete(product, auto.size, auto.color);
+}
+
+function toggleFavorite(productId, button, product = null) {
+    const item = product || products.find(p => p.id === productId);
+    if (!item) return;
+    const auto = CatalogLogic.getAutoSelection(item);
+
+    if (isProductInFavorites(productId)) {
+        if (hasRealChoice(item)) {
+            // Never delete silently: show what is listed, offer another size/colour or removal
+            openSelectionModal(item, button);
+        } else {
+            removeAllFavoritesOf(productId);
+        }
+        return;
     }
-    
-    // Update modal button if exists
-    const modalBtn = document.querySelector(`.modal-favorite-btn[data-id="${productId}"]`);
-    if (modalBtn) {
-        modalBtn.classList.remove('active');
-        modalBtn.innerHTML = `
-            <svg viewBox="0 0 24 24">
-                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-            </svg>
-            הוסף למועדפים
-        `;
+
+    if (hasRealChoice(item)) {
+        openSelectionModal(item, button, auto);
+    } else {
+        // Nothing to choose: single values (if any) are saved as they are
+        addToFavorites(productId, auto.size, auto.color, button);
     }
 }
 
-// ===== Toggle Favorite (for removing only) =====
-function toggleFavorite(productId, button, product = null) {
-    const isFavorite = isProductInFavorites(productId);
-    
-    if (isFavorite) {
-        // Remove from favorites
-        removeFromFavorites(productId, button);
-    } else {
-        // If product provided, open selection modal
-        if (product) {
-            // Check if product has sizes or colors
-            if ((product.sizes && product.sizes.length > 0) || (product.colors && product.colors.length > 0)) {
-                openSelectionModal(product, button);
-            } else {
-                // No options, add directly
-                addToFavorites(productId, null, null, button);
-            }
-        } else {
-            // Find product and check
-            const foundProduct = products.find(p => p.id === productId);
-            if (foundProduct && ((foundProduct.sizes && foundProduct.sizes.length > 0) || (foundProduct.colors && foundProduct.colors.length > 0))) {
-                openSelectionModal(foundProduct, button);
-            } else {
-                addToFavorites(productId, null, null, button);
-            }
-        }
-    }
+// Label of the favourite button inside the product window
+// With a real choice the button always adds (another size/colour is allowed);
+// without one it keeps the add / remove toggle.
+function modalFavoriteIsRemove(productId) {
+    const product = products.find(p => p.id === productId);
+    if (product && hasRealChoice(product)) return false;
+    return isProductInFavorites(productId);
+}
+
+function modalFavoriteLabel(productId) {
+    return modalFavoriteIsRemove(productId) ? 'הסר מהמועדפים' : 'הוסף למועדפים';
 }
 
 // ===== Create Lightbox Element =====
@@ -862,11 +1130,27 @@ function applyProductsData(loadMethod) {
     // Clean favorites that reference deleted products
     const before = favorites.length;
     favorites = favorites.filter(fav => products.some(p => p.id === fav.id));
-    if (favorites.length !== before) {
+    // Rows saved by an older version without a single-value size / colour get it now, and
+    // rows that then describe the same thing become one row
+    const tidy = CatalogLogic.tidyFavorites(favorites, id => products.find(p => p.id === id) || null);
+    if (tidy.changed) favorites = tidy.list;
+    if (favorites.length !== before || tidy.changed) {
         safeSetStorage('glasseria_favorites', JSON.stringify(favorites));
     }
     updateFavoritesCount();
+    // A list that is open right now must show the same products and prices that will be sent
+    if (favoritesPanel && favoritesPanel.classList.contains('active')) renderFavoritesList();
     renderCategories();
+    // The "מבצעים" link depends on the products, but the menu is drawn when the categories
+    // arrive - often before the products. Redraw it when the link has to appear or disappear
+    // (only then, so a background update never rebuilds a menu someone is tapping).
+    if (categoriesLoaded) {
+        const hasSales = products.some(p => !p.hidden && hasActiveSale(p));
+        if (hasSales !== !!mainNav.querySelector('.nav-sale')) {
+            renderNavigation();
+            setActiveNav(currentView === 'categories' ? 'all' : currentCategoryId);
+        }
+    }
     if (currentView === 'products' && currentCategoryId) {
         showProductsWithoutHistory(currentCategoryId, currentSubcategoryId);
     } else if (currentView === 'products') {
@@ -1274,6 +1558,7 @@ function renderCategories() {
 
 // ===== Handle Category Click =====
 function handleCategoryClick(categoryId) {
+    clearTimeout(searchDebounce); // a search that was waiting must not override this choice
     currentCategoryId = categoryId;
     const category = categories.find(c => c.id === categoryId);
 
@@ -1355,6 +1640,7 @@ function showSubcategoriesWithoutHistory(categoryId, subs) {
     
     setActiveNav(categoryId);
     subcategoriesSection.scrollIntoView({ behavior: 'smooth' });
+    syncSearchField();
 }
 
 // ===== Show Products =====
@@ -1364,6 +1650,11 @@ function showProducts(categoryId, subcategoryId) {
 }
 
 function showProductsWithoutHistory(categoryId, subcategoryId) {
+    // Search results without a search text (the page was reloaded): nothing to show
+    if (categoryId === SEARCH_VIEW && !currentSearchQuery) {
+        showCategoriesView();
+        return;
+    }
     currentView = 'products';
     currentCategoryId = categoryId;
     currentSubcategoryId = subcategoryId;
@@ -1379,7 +1670,16 @@ function showProductsWithoutHistory(categoryId, subcategoryId) {
     let filtered = visible;
     let title = 'כל המוצרים';
 
-    if (categoryId === '__sale__') {
+    let emptyText = EMPTY_CATEGORY_TEXT;
+
+    if (categoryId === SEARCH_VIEW) {
+        // Search results - products whose name or SKU matches what was typed
+        filtered = visible.filter(p => CatalogLogic.matchesSearch(p, currentSearchQuery));
+        title = `תוצאות חיפוש: "${currentSearchQuery}"`;
+        // Before the catalogue arrived nothing can be "not found" yet
+        emptyText = productsLoaded ? `לא נמצאו מוצרים עבור "${currentSearchQuery}"` : 'המוצרים עדיין נטענים';
+        showProductsBackButton(categoryId);
+    } else if (categoryId === '__sale__') {
         // Virtual "מבצעים" category - all products with an active sale
         filtered = visible.filter(p => hasActiveSale(p));
         title = 'מבצעים';
@@ -1405,8 +1705,10 @@ function showProductsWithoutHistory(categoryId, subcategoryId) {
     const viewAllWrap = document.getElementById('view-all-wrap');
     if (viewAllWrap) viewAllWrap.style.display = 'none';
     currentCategoryTitle.textContent = title;
+    setEmptyProductsText(emptyText);
     renderProducts(filtered);
     setActiveNav(categoryId);
+    syncSearchField();
 }
 
 // ===== Products Back Button =====
@@ -1514,14 +1816,7 @@ function setupScrollObserver() {
 
 // ===== Create Product Card (עם תמיכה בקרוסלה) =====
 // ===== Sale / New helpers =====
-function hasActiveSale(product) {
-    if (product.hidePrice) return false;
-    const sale = Number(product.salePrice);
-    const base = Number(product.price);
-    // Requires a real discount: a positive base price strictly above a positive sale price
-    return product.salePrice != null && product.salePrice !== '' && !isNaN(sale) && sale > 0
-        && base > 0 && sale < base;
-}
+// hasActiveSale lives in js/catalog-logic.js (aliased at the top of this file)
 
 function isNewProduct(product) {
     const ms = product.createdAt?.toMillis?.() || (product.createdAt?.seconds ? product.createdAt.seconds * 1000 : 0);
@@ -1563,13 +1858,23 @@ function getHomepageSampleProducts() {
 }
 
 // Price HTML for cards/modal, honoring hidePrice, active sale, and variant "starting from"
+// Struck regular price next to the discounted one. Shown while a sale is active and the
+// cheapest price the visitor can still reach is below the regular price.
+function isDiscounted(product, info) {
+    return hasActiveSale(product) && info.price < Number(product.price);
+}
+
+function salePriceHtml(product, info, prefixHtml) {
+    return '<span class="price-original">₪' + formatPrice(product.price) + '</span> ' +
+           '<span class="price-sale">' + prefixHtml + '₪' + formatPrice(info.price) + '</span>';
+}
+
 function productPriceHtml(product) {
     if (product.hidePrice) return '<span class="quote-text">קבל הצעת מחיר</span>';
-    if (hasActiveSale(product)) {
-        return '<span class="price-original">₪' + formatPrice(product.price) + '</span> ' +
-               '<span class="price-sale">₪' + formatPrice(product.salePrice) + '</span>';
-    }
-    return (hasVariantPricing(product) ? 'החל מ-' : '') + '₪' + formatPrice(product.price);
+    const info = CatalogLogic.getPriceInfo(product, null, null);
+    if (isDiscounted(product, info)) return salePriceHtml(product, info, info.isFrom ? 'החל מ-' : '');
+    // Plain text on a card: "החל מ-" looks exactly like the price next to it
+    return priceText(info);
 }
 
 function productBadgesHtml(product) {
@@ -1647,12 +1952,27 @@ function getProductColorsLabel(product, form) {
     return label;
 }
 
-// ===== Variant Pricing Helpers =====
-function hasVariantPricing(product) {
-    if (product.variantPrices && product.variantPrices.length > 1 && new Set(product.variantPrices.map(v => v.price)).size > 1) return true;
-    if (product.sizesPrices && product.sizesPrices.length > 1 && new Set(product.sizesPrices.map(sp => sp.price)).size > 1) return true;
-    if (product.colorsPrices && product.colorsPrices.length > 1 && new Set(product.colorsPrices.map(cp => cp.price)).size > 1) return true;
-    return false;
+// ===== Price display helpers =====
+// info comes from CatalogLogic.getPriceInfo: { price, isFrom }
+// priceHtml: product window and selection window ("החל מ-" as a small prefix).
+// priceText: cards, favourites list and the WhatsApp message (plain text).
+function priceHtml(info) {
+    return (info.isFrom ? '<span class="price-prefix">החל מ-</span>' : '') + '₪' + formatPrice(info.price);
+}
+
+// Plain-text version for the WhatsApp message
+function priceText(info) {
+    return (info.isFrom ? 'החל מ-' : '') + '₪' + formatPrice(info.price);
+}
+
+// The size / colour currently marked in the product window (null when none)
+function getModalSelection() {
+    const sizeEl = document.querySelector('#modal-content .size-option.active');
+    const colorEl = document.querySelector('#modal-content .color-option.active');
+    return {
+        size: sizeEl ? sizeEl.dataset.size : null,
+        color: colorEl ? colorEl.dataset.color : null
+    };
 }
 
 function updateModalPrice(product) {
@@ -1660,90 +1980,14 @@ function updateModalPrice(product) {
     if (!priceEl) return;
     if (product.hidePrice) return;
 
-    const selectedSizeEl = document.querySelector('#modal-content .size-option.active');
-    const selectedColorEl = document.querySelector('#modal-content .color-option.active');
-    const selectedSize = selectedSizeEl ? selectedSizeEl.dataset.size : null;
-    const selectedColor = selectedColorEl ? selectedColorEl.dataset.color : null;
+    const { size, color } = getModalSelection();
+    const info = CatalogLogic.getPriceInfo(product, size, color);
 
-    const hasVariants = product.variantPrices && product.variantPrices.length > 0;
-
-    // Priority 1: variantPrices (size+color combination) - requires both dimensions
-    if (selectedSize && selectedColor && hasVariants) {
-        const variant = product.variantPrices.find(v => v.size === selectedSize && v.color === selectedColor);
-        if (variant) {
-            priceEl.innerHTML = '₪' + formatPrice(variant.price);
-            return;
-        }
+    if (isDiscounted(product, info)) {
+        priceEl.innerHTML = salePriceHtml(product, info, info.isFrom ? '<span class="price-prefix">החל מ-</span>' : '');
+        return;
     }
-
-    // When product has variant pricing, show hint for missing dimension
-    if (hasVariants) {
-        if (selectedSize && !selectedColor) {
-            const colorLabel = getProductColorsLabel(product, 'singular');
-            priceEl.innerHTML = '<span class="price-hint">בחר גם ' + colorLabel + ' לצפייה במחיר</span>';
-            return;
-        }
-        if (!selectedSize && selectedColor) {
-            priceEl.innerHTML = '<span class="price-hint">בחר גם מידה לצפייה במחיר</span>';
-            return;
-        }
-    }
-
-    // When no variant pricing, use individual size/color prices
-    if (!hasVariants) {
-        // Priority 2: sizesPrices
-        if (selectedSize && product.sizesPrices && product.sizesPrices.length > 0) {
-            const sp = product.sizesPrices.find(sp => sp.size === selectedSize);
-            if (sp) {
-                priceEl.innerHTML = '₪' + formatPrice(sp.price);
-                return;
-            }
-        }
-
-        // Priority 3: colorsPrices
-        if (selectedColor && product.colorsPrices && product.colorsPrices.length > 0) {
-            const cp = product.colorsPrices.find(cp => cp.color === selectedColor);
-            if (cp) {
-                priceEl.innerHTML = '₪' + formatPrice(cp.price);
-                return;
-            }
-        }
-    }
-
-    // Fallback: base price (honor an active sale when there's no variant pricing)
-    if (hasVariantPricing(product)) {
-        priceEl.innerHTML = '<span class="price-prefix">החל מ-</span>₪' + formatPrice(product.price);
-    } else if (hasActiveSale(product)) {
-        priceEl.innerHTML = '<span class="price-original">₪' + formatPrice(product.price) + '</span> ' +
-                            '<span class="price-sale">₪' + formatPrice(product.salePrice) + '</span>';
-    } else {
-        priceEl.innerHTML = '₪' + formatPrice(product.price);
-    }
-}
-
-function getResolvedPrice(product, selectedSize, selectedColor) {
-    const hasVariants = product.variantPrices && product.variantPrices.length > 0;
-    // Priority 1: variantPrices (size+color combination)
-    if (selectedSize && selectedColor && hasVariants) {
-        const variant = product.variantPrices.find(v => v.size === selectedSize && v.color === selectedColor);
-        if (variant) return variant.price;
-    }
-    // When product has variant pricing, skip individual size/color price fallbacks
-    if (!hasVariants) {
-        // Priority 2: sizesPrices
-        if (selectedSize && product.sizesPrices && product.sizesPrices.length > 0) {
-            const sp = product.sizesPrices.find(sp => sp.size === selectedSize);
-            if (sp) return sp.price;
-        }
-        // Priority 3: colorsPrices
-        if (selectedColor && product.colorsPrices && product.colorsPrices.length > 0) {
-            const cp = product.colorsPrices.find(cp => cp.color === selectedColor);
-            if (cp) return cp.price;
-        }
-    }
-    // Fallback: base price (or the sale price when a sale is active)
-    if (hasActiveSale(product)) return Number(product.salePrice);
-    return product.price || 0;
+    priceEl.innerHTML = priceHtml(info);
 }
 
 // Consistent price display everywhere: "1,234" (handles numbers and numeric strings)
@@ -1765,6 +2009,8 @@ function openProductModal(product) {
     
     // תמיכה גם בתמונה בודדת וגם במערך תמונות
     const images = getProductImages(product);
+    // Merge-tool price-list leftovers are hidden from customers (js/catalog-logic.js)
+    const description = CatalogLogic.cleanDescription(product.description);
 
     modalContent.innerHTML = `
         <div class="modal-product">
@@ -1777,44 +2023,32 @@ function openProductModal(product) {
                 <p class="modal-product-sku">מק"ט: ${product.sku || '-'}</p>
                 ${product.type ? `<p class="modal-product-type">${product.type}</p>` : ''}
                 ${product.outOfStock ? '<p class="modal-out-of-stock">אזל מהמלאי — ניתן לפנות אלינו לבירור זמינות</p>' : ''}
-                ${product.description ? `<p class="modal-product-description">${product.description}</p>` : ''}
+                ${description ? `<p class="modal-product-description">${description}</p>` : ''}
                 <div class="modal-product-price" id="modal-dynamic-price">
-                    ${productPriceHtml(product)}
+                    ${product.hidePrice ? productPriceHtml(product) : ''}
                 </div>
 
                 ${product.sizes && product.sizes.length > 0 ? `
                     <div class="modal-product-sizes">
                         <strong>מידות זמינות:</strong>
-                        <div class="size-options">
-                            ${product.sizes.map(s => {
-                                const sp = product.sizesPrices && product.sizesPrices.find(sp => sp.size === s);
-                                const hasVariant = product.variantPrices && product.variantPrices.some(v => v.size === s);
-                                return `<span class="size-option ${(sp || hasVariant) ? 'has-price' : ''}" data-size="${s}" ${sp ? `data-price="${sp.price}"` : ''}>${s}</span>`;
-                            }).join('')}
-                        </div>
+                        <div class="size-options" id="modal-size-options"></div>
                     </div>
                 ` : ''}
 
                 ${product.colors && product.colors.length > 0 ? `
                     <div class="modal-product-colors">
                         <strong>${getProductColorsLabel(product, 'plural')}:</strong>
-                        <div class="color-options">
-                            ${product.colors.map(c => {
-                                const cp = product.colorsPrices && product.colorsPrices.find(cp => cp.color === c);
-                                const hasVariant = product.variantPrices && product.variantPrices.some(v => v.color === c);
-                                return `<span class="color-option ${(cp || hasVariant) ? 'has-price' : ''}" data-color="${c}" ${cp ? `data-price="${cp.price}"` : ''}>${c}</span>`;
-                            }).join('')}
-                        </div>
+                        <div class="color-options" id="modal-color-options"></div>
                     </div>
                 ` : ''}
                 
                 ${product.outOfStock
                     ? '<button class="modal-favorite-btn" disabled style="opacity:0.6;cursor:not-allowed;">אזל מהמלאי</button>'
-                    : `<button class="modal-favorite-btn ${isFavorite ? 'active' : ''}" data-id="${product.id}">
+                    : `<button class="modal-favorite-btn ${modalFavoriteIsRemove(product.id) ? 'active' : ''}" data-id="${product.id}">
                     <svg viewBox="0 0 24 24">
                         <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
                     </svg>
-                    ${isFavorite ? 'הסר מהמועדפים' : 'הוסף למועדפים'}
+                    <span class="modal-favorite-label">${modalFavoriteLabel(product.id)}</span>
                 </button>`}
             </div>
         </div>
@@ -1849,54 +2083,58 @@ function openProductModal(product) {
         }
     }, 10);
     
-    // Size option click handlers - unified price update
-    const allSizeOptions = modalContent.querySelectorAll('.size-option');
-    allSizeOptions.forEach(opt => {
-        opt.addEventListener('click', () => {
-            allSizeOptions.forEach(o => o.classList.remove('active'));
-            opt.classList.add('active');
-            updateModalPrice(product);
+    // Size / colour tags. Every tag is selectable and shows the selected look, with or
+    // without a price of its own. Values go in through textContent / dataset (quotes-safe).
+    // A dimension with a single value is selected from the start.
+    const autoSelection = CatalogLogic.getAutoSelection(product);
+    const fillModalOptions = (containerId, values, className, datasetKey, priced, autoValue) => {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+        values.forEach(value => {
+            const tag = document.createElement('span');
+            tag.className = className + (priced(value) ? ' has-price' : '');
+            tag.dataset[datasetKey] = value;
+            tag.textContent = value;
+            if (value === autoValue) tag.classList.add('active');
+            tag.addEventListener('click', () => {
+                container.querySelectorAll('.' + className).forEach(o => o.classList.remove('active'));
+                tag.classList.add('active');
+                updateModalPrice(product);
+            });
+            container.appendChild(tag);
         });
-    });
-
-    // Color option click handlers - unified price update
-    const allColorOptions = modalContent.querySelectorAll('.color-option');
-    allColorOptions.forEach(opt => {
-        opt.addEventListener('click', () => {
-            allColorOptions.forEach(o => o.classList.remove('active'));
-            opt.classList.add('active');
-            updateModalPrice(product);
-        });
-    });
+    };
+    fillModalOptions('modal-size-options', product.sizes || [], 'size-option', 'size',
+        s => (product.sizesPrices || []).some(sp => sp.size === s) || (product.variantPrices || []).some(v => v.size === s),
+        autoSelection.size);
+    fillModalOptions('modal-color-options', product.colors || [], 'color-option', 'color',
+        c => (product.colorsPrices || []).some(cp => cp.color === c) || (product.variantPrices || []).some(v => v.color === c),
+        autoSelection.color);
+    updateModalPrice(product); // the one place that draws the price of this window
 
     // כפתור מועדפים במודל (מושבת אם המוצר אזל מהמלאי)
     const modalFavBtn = modalContent.querySelector('.modal-favorite-btn');
     if (modalFavBtn && !product.outOfStock) modalFavBtn.addEventListener('click', () => {
-        const wasInFavorites = isProductInFavorites(product.id);
-        toggleFavorite(product.id, modalFavBtn, product);
-        const isNowFavorite = isProductInFavorites(product.id);
-        
-        // אם המוצר נוסף (ולא נפתח selection modal) - הצג אנימציה וסגור
-        if (!wasInFavorites && isNowFavorite) {
-            showAddedToFavoritesAnimation(() => {
-                closeProductModal();
-            });
+        // The product can be deleted or hidden in the admin panel while this window is open
+        const live = products.find(p => p.id === product.id);
+        if (!live || live.hidden) {
+            closeProductModal();
             return;
         }
-        
-        // אם נפתח selection modal, לא לעשות כלום כאן
-        if (!wasInFavorites && !isNowFavorite) {
+        // Nothing to choose and already listed: the button is a plain remove
+        if (!hasRealChoice(product) && isProductInFavorites(product.id)) {
+            removeAllFavoritesOf(product.id);
             return;
         }
-        
-        // אם המוצר הוסר - עדכן את הכפתור
-        modalFavBtn.innerHTML = `
-            <svg viewBox="0 0 24 24">
-                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-            </svg>
-            ${isNowFavorite ? 'הסר מהמועדפים' : 'הוסף למועדפים'}
-        `;
-        modalFavBtn.classList.toggle('active', isNowFavorite);
+        const { size, color } = getModalSelection();
+        if (CatalogLogic.isSelectionComplete(product, size, color)) {
+            // Everything is already chosen here - add at once, no second window
+            addToFavorites(product.id, size, color, null);
+            showAddedToFavoritesAnimation(closeProductModalIfOpen);
+            return;
+        }
+        // Something is still missing: the selection window opens with what was chosen so far
+        openSelectionModal(product, modalFavBtn, { size, color });
     });
     
     productModal.classList.add('active');
@@ -1924,6 +2162,7 @@ function setupEventListeners() {
     document.querySelectorAll('.nav-link').forEach(link => {
         link.addEventListener('click', handleNavClick);
     });
+    setupSearch();
     
     backToCategories.addEventListener('click', () => {
         showCategoriesView();
@@ -1968,8 +2207,12 @@ function setupEventListeners() {
     if (leadCloseBtn) leadCloseBtn.addEventListener('click', closeLeadModal);
     const leadSuccessCloseBtn = document.getElementById('lead-success-close');
     if (leadSuccessCloseBtn) leadSuccessCloseBtn.addEventListener('click', closeLeadModal);
-    const leadSubmitBtn = document.getElementById('lead-submit-btn');
-    if (leadSubmitBtn) leadSubmitBtn.addEventListener('click', submitLeadForm);
+    // A real form: the send button and Enter in a field both arrive here
+    const leadForm = document.getElementById('lead-form');
+    if (leadForm) leadForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        submitLeadForm();
+    });
     const viewAllBtn = document.getElementById('view-all-btn');
     if (viewAllBtn) viewAllBtn.addEventListener('click', () => showProducts(null, null));
 
@@ -2027,9 +2270,11 @@ function setActiveNav(categoryId) {
 
 // ===== Favorites Functions =====
 function updateFavoritesCount() {
-    favoritesCountEl.textContent = favorites.length;
-    
-    if (favorites.length === 0) {
+    // Hidden / deleted products are not counted and not listed
+    const visibleCount = getVisibleFavorites().length;
+    favoritesCountEl.textContent = visibleCount;
+
+    if (visibleCount === 0) {
         favoritesEmpty.style.display = 'flex';
         favoritesList.style.display = 'none';
     } else {
@@ -2068,10 +2313,8 @@ function renderFavoritesList() {
     let total = 0;
     let hasPricedItems = false;
 
-    favorites.forEach(fav => {
+    getVisibleFavorites().forEach(fav => {
         const product = products.find(p => p.id === fav.id);
-        // Skip products that were deleted or hidden after being favorited
-        if (!product || product.hidden) return;
 
         const qty = Math.max(1, parseInt(fav.quantity) || 1);
 
@@ -2080,15 +2323,18 @@ function renderFavoritesList() {
 
         // Build selection info
         let selectionInfo = '';
+        let selectionText = '';
         if (fav.selectedSize || fav.selectedColor) {
             const parts = [];
             if (fav.selectedSize) parts.push(`מידה: ${fav.selectedSize}`);
             if (fav.selectedColor) parts.push(`${getProductColorsLabel(product, 'singular')}: ${fav.selectedColor}`);
-            selectionInfo = `<div class="favorite-item-selection">${parts.join(' | ')}</div>`;
+            selectionText = parts.join(' | ');
+            selectionInfo = '<div class="favorite-item-selection"></div>'; // filled as text below
         }
 
+        const priceInfo = CatalogLogic.getPriceInfo(product, fav.selectedSize, fav.selectedColor);
         if (!product.hidePrice) {
-            total += (Number(getResolvedPrice(product, fav.selectedSize, fav.selectedColor)) || 0) * qty;
+            total += (Number(priceInfo.price) || 0) * qty;
             hasPricedItems = true;
         }
 
@@ -2102,7 +2348,7 @@ function renderFavoritesList() {
                 <div class="favorite-item-name">${product.name}</div>
                 <div class="favorite-item-sku">מק"ט: ${product.sku || '-'}</div>
                 ${selectionInfo}
-                <div class="favorite-item-price">${product.hidePrice ? '<span class="quote-text">קבל הצעת מחיר</span>' : '₪' + formatPrice(getResolvedPrice(product, fav.selectedSize, fav.selectedColor))}</div>
+                <div class="favorite-item-price">${product.hidePrice ? '<span class="quote-text">קבל הצעת מחיר</span>' : priceText(priceInfo)}</div>
                 <div class="favorite-item-qty">
                     <button type="button" class="qty-btn qty-minus" aria-label="הפחת כמות">−</button>
                     <span class="qty-value">${qty}</span>
@@ -2117,11 +2363,14 @@ function renderFavoritesList() {
             </button>
         `;
 
+        const selectionEl = item.querySelector('.favorite-item-selection');
+        if (selectionEl) selectionEl.textContent = selectionText;
+
         item.querySelector('.favorite-item-remove').addEventListener('click', () => {
-            removeFromFavorites(product.id, null);
+            removeFavoriteEntry(fav.id, fav.selectedSize, fav.selectedColor);
         });
-        item.querySelector('.qty-minus').addEventListener('click', () => changeFavoriteQty(product.id, -1));
-        item.querySelector('.qty-plus').addEventListener('click', () => changeFavoriteQty(product.id, 1));
+        item.querySelector('.qty-minus').addEventListener('click', () => changeFavoriteQty(fav.id, fav.selectedSize, fav.selectedColor, -1));
+        item.querySelector('.qty-plus').addEventListener('click', () => changeFavoriteQty(fav.id, fav.selectedSize, fav.selectedColor, 1));
 
         favoritesList.appendChild(item);
     });
@@ -2138,12 +2387,23 @@ function renderFavoritesList() {
 }
 
 // Change quantity of a favorite entry (min 1). Removing is via the × button.
-function changeFavoriteQty(productId, delta) {
-    const fav = favorites.find(f => f.id === productId);
+function changeFavoriteQty(productId, selectedSize, selectedColor, delta) {
+    const fav = findFavoriteEntry(productId, selectedSize, selectedColor);
     if (!fav) return;
     fav.quantity = Math.max(1, (parseInt(fav.quantity) || 1) + delta);
     safeSetStorage('glasseria_favorites', JSON.stringify(favorites));
     renderFavoritesList();
+}
+
+// Short message inside the favourites panel (instead of a browser alert)
+let _favoritesMessageTimer = null;
+function showFavoritesMessage(text) {
+    const el = document.getElementById('favorites-message');
+    if (!el) return;
+    el.textContent = text;
+    el.style.display = 'block';
+    if (_favoritesMessageTimer) clearTimeout(_favoritesMessageTimer);
+    _favoritesMessageTimer = setTimeout(() => { el.style.display = 'none'; }, 4000);
 }
 
 function clearFavorites() {
@@ -2197,7 +2457,7 @@ function logEvent(type, ctx = {}) {
 
 function sendToWhatsApp() {
     if (favorites.length === 0) {
-        alert('נא לבחור מוצרים לפני שליחה');
+        showFavoritesMessage('נא לבחור מוצרים לפני שליחה');
         return;
     }
 
@@ -2230,10 +2490,11 @@ function sendToWhatsApp() {
         if (product.hidePrice) {
             message += `   מחיר: קבל הצעת מחיר\n\n`;
         } else {
-            itemPrice = getResolvedPrice(product, fav.selectedSize, fav.selectedColor);
+            const priceInfo = CatalogLogic.getPriceInfo(product, fav.selectedSize, fav.selectedColor);
+            itemPrice = priceInfo.price;
             totalValue += (Number(itemPrice) || 0) * qty;
             const lineTotal = (Number(itemPrice) || 0) * qty;
-            message += `   מחיר: ₪${formatPrice(itemPrice)}${qty > 1 ? ` (סה"כ ₪${formatPrice(lineTotal)})` : ''}\n\n`;
+            message += `   מחיר: ${priceText(priceInfo)}${qty > 1 ? ` (סה"כ ₪${formatPrice(lineTotal)})` : ''}\n\n`;
         }
 
         items.push({
@@ -2247,7 +2508,7 @@ function sendToWhatsApp() {
     });
 
     if (items.length === 0) {
-        alert('נא לבחור מוצרים לפני שליחה');
+        showFavoritesMessage('נא לבחור מוצרים לפני שליחה');
         return;
     }
 
@@ -2309,6 +2570,7 @@ function openLeadModal(fromCart) {
     if (formView) formView.style.display = 'block';
     if (successView) successView.style.display = 'none';
 
+    if (!leadOpenedAt) leadOpenedAt = Date.now();
     modal.classList.add('active');
     // Lock body scroll - only if another layer (favorites panel/modal) doesn't already
     // own the lock; stomping it would lose the user's real scroll position
@@ -2352,7 +2614,7 @@ function buildLeadItems() {
         const qty = Math.max(1, parseInt(fav.quantity) || 1);
         let itemPrice = 0;
         if (!product.hidePrice) {
-            itemPrice = getResolvedPrice(product, fav.selectedSize, fav.selectedColor);
+            itemPrice = CatalogLogic.getPriceInfo(product, fav.selectedSize, fav.selectedColor).price;
             totalValue += (Number(itemPrice) || 0) * qty;
         }
         items.push({
@@ -2381,21 +2643,36 @@ function showLeadSuccess(name) {
     if (nameInput) nameInput.value = '';
     if (phoneInput) phoneInput.value = '';
     if (noteInput) noteInput.value = '';
+    // The next inquiry from this page starts clean: empty trap field, fresh clock
+    const trapInput = document.getElementById('lead-f7');
+    if (trapInput) trapInput.value = '';
+    leadOpenedAt = 0;
 }
 
-function showLeadError(message) {
+// withPhone: the message ends with the shop's phone number as a link that dials on tap
+function showLeadError(message, withPhone) {
     const errEl = document.getElementById('lead-error');
     if (!errEl) return;
     errEl.textContent = message;
+    if (withPhone) {
+        const link = document.createElement('a');
+        link.href = telHref(contactPhone);
+        link.textContent = contactPhone;
+        errEl.appendChild(link);
+    }
     errEl.style.display = 'block';
 }
 
 async function submitLeadForm() {
     const btn = document.getElementById('lead-submit-btn');
+    if (btn && btn.disabled) return; // already sending (double tap / Enter twice)
     const name = (document.getElementById('lead-name')?.value || '').trim();
     const phoneRaw = (document.getElementById('lead-phone')?.value || '').trim();
     const note = (document.getElementById('lead-note')?.value || '').trim();
-    const honeypot = (document.getElementById('lead-company')?.value || '').trim();
+    // Hidden trap field + time since the form opened. A suspected robot is NOT dropped:
+    // the inquiry is saved with a mark, so a real customer caught by mistake is not lost.
+    const honeypot = document.getElementById('lead-f7')?.value || '';
+    const suspect = CatalogLogic.isSuspectLead(honeypot, Date.now() - leadOpenedAt);
     const errEl = document.getElementById('lead-error');
     if (errEl) errEl.style.display = 'none';
 
@@ -2403,16 +2680,10 @@ async function submitLeadForm() {
         showLeadError('נא למלא שם');
         return;
     }
-    let phoneDigits = phoneRaw.replace(/\D/g, '');
-    // Normalize international format (+972-52...) to the local 05X form
-    if (/^972\d{8,9}$/.test(phoneDigits)) phoneDigits = '0' + phoneDigits.slice(3);
-    if (!/^0\d{8,9}$/.test(phoneDigits)) {
+    // Local digits; +972 / 00972 prefixes are accepted
+    const phoneDigits = CatalogLogic.normalizePhone(phoneRaw);
+    if (!phoneDigits) {
         showLeadError('נא למלא מספר טלפון תקין (למשל 050-1234567)');
-        return;
-    }
-    // Honeypot filled = bot. Pretend success, save nothing.
-    if (honeypot) {
-        showLeadSuccess(name);
         return;
     }
 
@@ -2433,7 +2704,8 @@ async function submitLeadForm() {
             customerPhone: phoneDigits.slice(0, 30),
             source: 'form'
         };
-        if (note) doc.customerNote = note.slice(0, 2000);
+        const markedNote = CatalogLogic.markSuspectNote(note, suspect);
+        if (markedNote) doc.customerNote = markedNote;
         // Offline/blocked Firestore keeps add() pending forever - race an 8s timeout so
         // the user always reaches the phone-number fallback instead of a stuck button
         const addPromise = inquiriesCollection.add(doc);
@@ -2447,7 +2719,7 @@ async function submitLeadForm() {
         showLeadSuccess(name);
         try { logEvent('lead_submit', { value: items.length }); } catch (e) { /* non-blocking */ }
     } catch (e) {
-        showLeadError('לא הצלחנו לשמור את הפנייה כרגע — אפשר פשוט להתקשר: ' + contactPhone);
+        showLeadError('לא הצלחנו לשמור את הפנייה כרגע — אפשר פשוט להתקשר: ', true);
     } finally {
         if (btn) { btn.disabled = false; btn.textContent = 'שלחו לי'; }
     }
@@ -2484,6 +2756,10 @@ function setupWelcomePopup() {
     // הפופאפ יופיע אחרי שהספלאש נעלם (3.2s + 0.5s)
     if (!safeGetStorage('glasseria_welcome_dismissed') && !safeGetStorage('glasseria_welcome_shown', true)) {
         setTimeout(() => {
+            // Never open over the search field while the visitor is typing in it
+            // (it will be offered again on the next visit)
+            const searchInput = document.getElementById('site-search-input');
+            if (searchInput && document.activeElement === searchInput) return;
             welcomePopup.classList.add('active');
             safeSetStorage('glasseria_welcome_shown', 'true', true);
         }, 3700);

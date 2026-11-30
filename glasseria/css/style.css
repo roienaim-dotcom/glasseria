@@ -202,6 +202,89 @@ body {
     margin: 0 auto;
 }
 
+/* ----- Search by product name or SKU ----- */
+.site-search {
+    position: relative;
+    max-width: 520px;
+    margin: 22px auto 0;
+}
+
+.site-search-input {
+    width: 100%;
+    height: 50px;
+    padding: 0 48px;
+    border: none;
+    border-radius: 25px;
+    background: var(--white);
+    color: var(--primary);
+    font-family: inherit;
+    font-size: 16px; /* 16px and up: iPhone does not zoom the page when the field is tapped */
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.site-search-input::placeholder {
+    color: #6b6b6b;
+}
+
+.site-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    display: none;
+}
+
+.site-search-input:focus {
+    outline: 3px solid rgba(255, 255, 255, 0.55);
+    outline-offset: 2px;
+}
+
+.site-search-icon {
+    position: absolute;
+    top: 50%;
+    right: 17px;
+    width: 20px;
+    height: 20px;
+    transform: translateY(-50%);
+    color: #6b6b6b;
+    pointer-events: none;
+}
+
+.site-search-clear {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #555;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.site-search-clear[hidden] {
+    display: none;
+}
+
+.site-search-clear svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Swallows the second tap of a double tap after a window closes, so it cannot reach
+   the page behind it */
+.tap-shield {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3000;
+    background: transparent;
+}
+
 /* ===== Sections ===== */
 .categories-section,
 .subcategories-section,
@@ -226,7 +309,11 @@ body {
 
 .section-header h2 {
     font-size: clamp(20px, 5vw, 28px);
-    flex-shrink: 0;
+    /* A long heading (search results with a long text) wraps inside the screen */
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .products-count {
@@ -893,6 +980,7 @@ body {
     line-height: 1.7;
     margin-bottom: 18px;
     color: #444;
+    white-space: pre-line; /* keep the line breaks the owner typed */
 }
 
 .modal-product-price {
@@ -928,23 +1016,34 @@ body {
     font-size: 12px;
 }
 
-.size-option.has-price,
-.color-option.has-price {
+/* Every size / colour tag is selectable and shows the selected look when tapped,
+   with or without a price of its own (v4 item 1). A tag without its own price keeps its
+   old size: only tags with a price carry the 2px border. */
+.size-option,
+.color-option {
     cursor: pointer;
     transition: all 0.2s ease;
+}
+
+.size-option.has-price,
+.color-option.has-price {
     border: 2px solid transparent;
 }
 
-.size-option.has-price:hover,
-.color-option.has-price:hover {
+.size-option.has-price:not(.active):hover,
+.color-option.has-price:not(.active):hover {
     background: #e3f2fd;
     border-color: var(--primary);
 }
 
-.size-option.has-price.active,
-.color-option.has-price.active {
+.size-option.active,
+.color-option.active {
     background: var(--primary);
     color: var(--white);
+}
+
+.size-option.has-price.active,
+.color-option.has-price.active {
     border-color: var(--primary);
 }
 
@@ -952,12 +1051,6 @@ body {
     font-size: 16px;
     font-weight: 400;
     opacity: 0.7;
-}
-
-.price-hint {
-    font-size: 14px;
-    font-weight: 400;
-    color: #e53935;
 }
 
 .modal-favorite-btn {
@@ -1319,6 +1412,18 @@ body {
     height: 60px;
     margin-bottom: 14px;
     opacity: 0.3;
+}
+
+/* In-panel message (replaces the browser alert) */
+.favorites-message {
+    margin: 0 16px 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #fff4e5;
+    color: #7a4100;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: center;
 }
 
 .favorites-actions {
@@ -2190,7 +2295,12 @@ img {
     width: 100%;
     max-width: 400px;
     max-height: 90vh;
-    overflow-y: auto;
+    max-height: 90dvh; /* the visible height on phones, without the browser bars */
+    /* Header and confirm button stay in place; only the middle part scrolls, so the
+       confirm button is always on screen */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     position: relative;
     animation: slideUp 0.3s ease;
 }
@@ -2209,7 +2319,7 @@ img {
 .selection-modal-close {
     position: absolute;
     top: 10px;
-    right: 10px;
+    left: 10px; /* left side, so it does not cover the product thumbnail */
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -2236,8 +2346,10 @@ img {
     display: flex;
     gap: 14px;
     padding: 20px;
+    padding-left: 64px; /* room for the close button (44px + 10px), so it never covers the name */
     border-bottom: 1px solid #eee;
     align-items: center;
+    flex-shrink: 0;
 }
 
 .selection-modal-image {
@@ -2268,6 +2380,61 @@ img {
 
 .selection-modal-body {
     padding: 20px;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+}
+
+/* Live price inside the selection window */
+.selection-modal-price {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0 0 16px;
+}
+
+.selection-modal-price .price-prefix {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+/* "Already in the list" block (same product in another size / colour) */
+.selection-existing {
+    background: var(--light);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 18px;
+}
+
+.selection-existing-title {
+    font-weight: 600;
+    font-size: 14px;
+    margin-bottom: 6px;
+}
+
+.selection-existing-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 14px;
+    padding: 4px 0;
+}
+
+/* A worded button ("הסר"), deliberately unlike the round close button of the window */
+.selection-existing-remove {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 22px;
+    border: 1px solid #ddd;
+    background: var(--white);
+    color: var(--primary);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
 }
 
 .selection-group {
@@ -2322,6 +2489,7 @@ img {
 .selection-modal-footer {
     padding: 20px;
     border-top: 1px solid #eee;
+    flex-shrink: 0;
 }
 
 .btn-add-favorite {
@@ -2373,6 +2541,7 @@ img {
     
     .selection-modal {
         max-height: 85vh;
+        max-height: 85dvh;
         border-radius: 20px 20px 0 0;
         animation: slideUpMobile 0.3s ease;
     }
@@ -2388,6 +2557,7 @@ img {
     
     .selection-modal-header {
         padding: 16px;
+        padding-left: 64px; /* keep the room for the close button */
     }
     
     .selection-modal-body {
@@ -2672,7 +2842,7 @@ a.footer-contact-link:hover {
     border: 1px solid #ddd;
     border-radius: 8px;
     font-family: inherit;
-    font-size: 15px;
+    font-size: 16px; /* 16px and up: iPhone does not zoom the page when the field is tapped */
     background: var(--white);
     color: var(--primary);
 }
@@ -2719,6 +2889,13 @@ a.footer-contact-link:hover {
     border-radius: 8px;
     font-size: 13px;
     line-height: 1.5;
+}
+
+.lead-error a {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    white-space: nowrap;
 }
 
 .lead-submit-btn {

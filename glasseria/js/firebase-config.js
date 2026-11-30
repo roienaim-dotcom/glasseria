@@ -11,18 +11,18 @@ const firebaseConfig = {
 // Initialize Firebase
 firebase.initializeApp(firebaseConfig);
 
-// Detect problematic browsers that need long-polling instead of WebSocket
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-const isAndroid = /Android/.test(navigator.userAgent);
-const isInAppBrowser = /FBAN|FBAV|Instagram|Line|Twitter|MicroMessenger|WebView/i.test(navigator.userAgent);
-const isSlowConnection = navigator.connection && ['slow-2g', '2g', '3g'].includes(navigator.connection.effectiveType);
-
-// Initialize Firestore with long-polling for mobile devices and slow connections
-// WebSocket connections fail silently on 3G (carrier proxies, packet loss)
+// Long polling for every visitor, computers included.
+// Measured on 30.11.2026 from a computer browser: with the SDK defaults 6 of 10 page loads
+// waited 30-45 seconds or more for the products ("Backend didn't respond within 10
+// seconds"); with this line 10 of 10 loaded in about 2 seconds. Phones have used it since
+// the 3G failures.
+// The line does two things: it forces long polling, and - because settings() without
+// { merge: true } REPLACES the SDK's own defaults - it also switches off "fetch streams",
+// which the SDK changelog names as the cause of hanging queries in this version (10.7.1;
+// rolled back by Firebase in 10.11.1). Do NOT add { merge: true } here (the console
+// warning that suggests it can be ignored): that would switch fetch streams back on.
 const db = firebase.firestore();
-if (isIOS || isAndroid || isInAppBrowser || isSlowConnection) {
-    db.settings({ experimentalForceLongPolling: true });
-}
+db.settings({ experimentalForceLongPolling: true });
 
 // Enable offline persistence - with Safari/iOS safety
 // Note: enablePersistence can cause empty-cache issues on first visit;

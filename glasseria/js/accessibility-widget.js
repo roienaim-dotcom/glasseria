@@ -6,22 +6,40 @@
     
     // State - שמירה ב-localStorage
     const STORAGE_KEY = 'glasseria_accessibility';
+    const DEFAULT_SETTINGS = {
+        fontSize: 0,          // -2 to +4
+        highContrast: false,
+        readableFont: false,
+        stopAnimations: false,
+        highlightLinks: false,
+        bigCursor: false
+    };
     let settings = loadSettings();
     
+    // Some browsers block storage (in-app browsers, private mode) or hold a broken value:
+    // the widget then simply works without remembering its settings.
     function loadSettings() {
-        const saved = localStorage.getItem(STORAGE_KEY);
-        return saved ? JSON.parse(saved) : {
-            fontSize: 0,          // -2 to +4
-            highContrast: false,
-            readableFont: false,
-            stopAnimations: false,
-            highlightLinks: false,
-            bigCursor: false
-        };
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+            if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+                // Only values the widget itself could have saved: a whole text-size step in
+                // its range, and switches that are exactly true
+                const clean = Object.assign({}, DEFAULT_SETTINGS);
+                const size = Number(saved.fontSize);
+                if (typeof saved.fontSize === 'number' && isFinite(size)) clean.fontSize = Math.max(-2, Math.min(10, Math.round(size)));
+                Object.keys(DEFAULT_SETTINGS).forEach((key) => {
+                    if (key !== 'fontSize') clean[key] = saved[key] === true;
+                });
+                return clean;
+            }
+        } catch (e) { /* fall through to the defaults */ }
+        return Object.assign({}, DEFAULT_SETTINGS);
     }
     
     function saveSettings() {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        } catch (e) { /* storage blocked - nothing to remember */ }
     }
     
     // יצירת ה-Widget
