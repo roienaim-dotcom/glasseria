@@ -5,6 +5,10 @@
 // the new design settles).
 const h = require('./_harness');
 
+// The host rewrites links between the site's own pages when it publishes ("index.html" becomes
+// "/", "about.html" becomes "/about"); both forms lead to the same page.
+const leadsTo = (href, file) => href === file || href === '/' + file.replace(/\.html$/, '').replace(/^index$/, '');
+
 h.run(async (newPage) => {
     let page = await newPage();
     await h.openSite(page);
@@ -744,17 +748,17 @@ h.run(async (newPage) => {
             const aboutBar = await page.evaluate(() => { const m = document.querySelector('.header .mobile-menu-btn').getBoundingClientRect(); const l = document.querySelector('.header .logo').getBoundingClientRect(); return { menuRightOfLogo: m.left >= l.right, firstInBar: document.querySelector('.header a, .header button').className.split(' ')[0] }; });
             h.check('about.html: menu on the right, logo on the left, menu first for the keyboard', aboutBar.menuRightOfLogo && aboutBar.firstInBar === 'mobile-menu-btn', aboutBar);
             h.check('about.html: opening the menu puts the cursor on its first row', await page.evaluate(() => document.activeElement === document.querySelector('#mobile-nav .nav-link')));
-            h.check('about.html: the menu opens on screen with its two links', onScreen(aboutMenu.box) && aboutMenu.links.join() === 'index.html,about.html' && aboutMenu.expanded === 'true', aboutMenu);
+            h.check('about.html: the menu opens on screen with its two links', onScreen(aboutMenu.box) && aboutMenu.links.length === 2 && leadsTo(aboutMenu.links[0], 'index.html') && leadsTo(aboutMenu.links[1], 'about.html') && aboutMenu.expanded === 'true', aboutMenu);
             await page.mouse.click(4, aboutMenu.box.top + 40);
             await settle();
             h.check('about.html: a tap outside closes the menu', !(await page.evaluate(() => document.getElementById('mobile-nav').classList.contains('active'))));
             const home = await box('.back-to-catalog');
-            h.check('about.html: the round "back to the catalogue" button is on screen, away from the accessibility button', onScreen(home) && apart(home, await box('#accessibility-btn')) && (await page.evaluate(() => document.querySelector('.back-to-catalog').getAttribute('href'))) === 'index.html', home);
+            h.check('about.html: the round "back to the catalogue" button is on screen, away from the accessibility button', onScreen(home) && apart(home, await box('#accessibility-btn')) && leadsTo(await page.evaluate(() => document.querySelector('.back-to-catalog').getAttribute('href')), 'index.html'), home);
         } else {
             const backLink = await page.evaluate(() => { const a = document.querySelector('.header .back-link'); const r = a.getBoundingClientRect(); return { href: a.getAttribute('href'), text: a.textContent.trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height) }; });
             const textBar = await page.evaluate(() => { const b = document.querySelector('.header .back-link').getBoundingClientRect(); const l = document.querySelector('.header .logo').getBoundingClientRect(); return { backRightOfLogo: b.left >= l.right, firstInBar: document.querySelector('.header a, .header button').className.split(' ')[0] }; });
             h.check(name + ': "back to the catalogue" on the right, logo on the left', textBar.backRightOfLogo && textBar.firstInBar === 'back-link', textBar);
-            h.check(name + ': "back to the catalogue" link is in the top bar and big enough to tap', backLink.href === 'index.html' && backLink.text === 'חזרה לקטלוג' && backLink.top >= 0 && backLink.bottom <= vp.h && backLink.height >= 44, backLink);
+            h.check(name + ': "back to the catalogue" link is in the top bar and big enough to tap', leadsTo(backLink.href, 'index.html') && backLink.text === 'חזרה לקטלוג' && backLink.top >= 0 && backLink.bottom <= vp.h && backLink.height >= 44, backLink);
         }
         const text = await page.evaluate(() => {
             const lum = (rgb) => { const m = rgb.match(/[\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]); };
